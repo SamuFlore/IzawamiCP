@@ -357,8 +357,7 @@ public class Lexer {
                 break;
 
             default:
-                // 文档保证不会测试未规定的其它非法字符。
-                // 防止 Lexer 卡死，至少向前移动一位。
+                // 防止 Lexer 卡死
                 goAhead();
                 break;
         }
