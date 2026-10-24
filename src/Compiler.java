@@ -4,6 +4,8 @@ import frontend.lexer.Lexer;
 import frontend.lexer.Token;
 import frontend.parser.Parser;
 import frontend.parser.ParserOutput;
+import frontend.semantic.SemanticAnalyzer;
+import frontend.semantic.SymbolOutput;
 import io.FileIO;
 
 import java.io.IOException;
@@ -22,6 +24,10 @@ public class Compiler {
         Parser parser = new Parser(tokens, errorHandler);
         CompUnit root = parser.parseCompUnit();
 
+        // 语义
+        SemanticAnalyzer semanticAnalyzer = new SemanticAnalyzer(errorHandler);
+        semanticAnalyzer.analyze(root);
+
         if (errorHandler.hasError()) {
             FileIO.writeFileByLine(
                     "error.txt",
@@ -30,8 +36,8 @@ public class Compiler {
         }
         else {
             FileIO.writeFileByLine(
-                    "parser.txt",
-                    ParserOutput.generateOutput(root)
+                    "symbol.txt",
+                    SymbolOutput.generateOutput(semanticAnalyzer.getSymbolManager())
             );
         }
     }

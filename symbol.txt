@@ -1,0 +1,8 @@
+1 N ConstInt
+1 arr StaticIntArray
+1 add IntFunc
+2 x Int
+2 y CharArray
+2 result Int
+3 c ConstChar
+4 a Int
