@@ -78,8 +78,7 @@ public class Parser {
 
     // 数值 Number → IntConst | CharConst
     public Number parseNumber() {
-        if (!stream.check(TokenType.INTCON)
-                && !stream.check(TokenType.CHARCON)) {
+        if (!isNumberStart(stream.peek(0).getType())) {
             throw new IllegalStateException(
                     "Expected Number, found " + stream.peek(0)
             );
@@ -126,7 +125,7 @@ public class Parser {
             node.addChild(parseLVal());
         }
         // Int 或 Char 开始
-        else if (stream.check(TokenType.INTCON) || stream.check(TokenType.CHARCON)) {
+        else if (isNumberStart(stream.peek(0).getType())) {
             node.addChild(parseNumber());
         }
         else {
@@ -181,8 +180,7 @@ public class Parser {
 
         // (BType)
         if (stream.check(TokenType.LPARENT)
-            && (stream.peek(1).getType() == TokenType.INTTK
-            || stream.peek(1).getType() == TokenType.CHARTK)) {
+            && isBTypeStart(stream.peek(1).getType())) {
 
             consumeExact(node, TokenType.LPARENT);
             node.addChild(parseBType());
@@ -206,9 +204,7 @@ public class Parser {
 
         // UnaryOp UnaryExp
         // 单目运算符 UnaryOp → '+' | '−' | '!' 注：'!'仅出现在条件表达式中
-        else if (stream.check(TokenType.PLUS)
-                || stream.check(TokenType.MINU)
-                || stream.check(TokenType.NOT)) {
+        else if (isUnaryOpStart(stream.peek(0).getType())) {
             node.addChild(parseUnaryOp());
             node.addChild(parseUnaryExp());
         }
@@ -222,9 +218,7 @@ public class Parser {
 
     // 单目运算符 UnaryOp → '+' | '−' | '!' 注：'!'仅出现在条件表达式中
     public UnaryOp parseUnaryOp() {
-        if (!stream.check(TokenType.PLUS)
-                && !stream.check(TokenType.MINU)
-                && !stream.check(TokenType.NOT)) {
+        if (!isUnaryOpStart(stream.peek(0).getType())) {
             throw new IllegalStateException(
                     "Expected UnaryOp, found " + stream.peek(0)
             );
@@ -236,8 +230,7 @@ public class Parser {
 
     // 基本类型 BType → 'int' | 'char'
     public BType parseBType() {
-        if (!stream.check(TokenType.INTTK)
-                && !stream.check(TokenType.CHARTK)) {
+        if (!isBTypeStart(stream.peek(0).getType())) {
             throw new IllegalStateException(
                     "Expected BType, found " + stream.peek(0)
             );
@@ -473,9 +466,7 @@ public class Parser {
         if (stream.check(TokenType.CONSTTK)) {
             node.addChild(parseConstDecl());
         }
-        else if (stream.check(TokenType.STATICTK)
-                || stream.check(TokenType.INTTK)
-                || stream.check(TokenType.CHARTK)) {
+        else if (isVarDeclStart(stream.peek(0).getType())) {
             node.addChild(parseVarDecl());
         }
         else {
@@ -488,9 +479,7 @@ public class Parser {
 
     // 函数类型 FuncType → 'void' | 'int' | 'char'
     public FuncType parseFuncType() {
-        if (!stream.check(TokenType.VOIDTK)
-                && !stream.check(TokenType.INTTK)
-                && !stream.check(TokenType.CHARTK)) {
+        if (!isFuncTypeStart(stream.peek(0).getType())) {
             throw new IllegalStateException(
                     "Expected FuncType, found " + stream.peek(0)
             );
@@ -545,10 +534,7 @@ public class Parser {
     public BlockItem parseBlockItem() {
         BlockItem node = new BlockItem();
 
-        if (stream.check(TokenType.CONSTTK)
-                || stream.check(TokenType.STATICTK)
-                || stream.check(TokenType.INTTK)
-                || stream.check(TokenType.CHARTK)) {
+        if (isDeclStart(stream.peek(0).getType())) {
             node.addChild(parseDecl());
         }
         else {
@@ -592,8 +578,7 @@ public class Parser {
         node .addChild(parseFuncType());
         consumeExact(node, TokenType.IDENFR);
         consumeExact(node, TokenType.LPARENT);
-        if (stream.check(TokenType.INTTK)
-                || stream.check(TokenType.CHARTK)) {
+        if (isBTypeStart(stream.peek(0).getType())) {
             node.addChild(parseFuncFParams());
         }
         // j error
@@ -797,22 +782,49 @@ public class Parser {
 
 
     // Global Helper //
-    private boolean isExpStart(TokenType type) {
-        switch (type) {
-            case IDENFR, INTCON, CHARCON,
-                 LPARENT, PLUS, MINU, NOT:
-                return true;
-            default:
-                return false;
-        }
+    
+    // FIRST 集判断 //
+    private boolean isNumberStart(TokenType t) {
+        return t == TokenType.INTCON || t == TokenType.CHARCON;
+    }
+
+    private boolean isBTypeStart(TokenType t) {
+        return t == TokenType.INTTK || t == TokenType.CHARTK;
+    }
+
+    private boolean isFuncTypeStart(TokenType t) {
+        return t == TokenType.VOIDTK || isBTypeStart(t);
+    }
+
+    private boolean isUnaryOpStart(TokenType t) {
+        return t == TokenType.PLUS || t == TokenType.MINU || t == TokenType.NOT;
+    }
+
+    private boolean isPrimaryExpStart(TokenType t) {
+        return t == TokenType.LPARENT || t == TokenType.IDENFR || isNumberStart(t);
+    }
+
+    private boolean isUnaryExpStart(TokenType t) {
+        return isPrimaryExpStart(t) || isUnaryOpStart(t);
+    }
+
+    // Exp → AddExp → MulExp → UnaryExp
+    private boolean isExpStart(TokenType t) {
+        return isUnaryExpStart(t);
+    }
+
+    private boolean isVarDeclStart(TokenType t) {
+        return t == TokenType.STATICTK || isBTypeStart(t);
+    }
+
+    private boolean isDeclStart(TokenType t) {
+        return t == TokenType.CONSTTK || isVarDeclStart(t);
     }
 
     private boolean isFuncDefStart() {
         TokenType first = stream.peek(0).getType();
 
-        return (first == TokenType.VOIDTK
-                || first == TokenType.INTTK
-                || first == TokenType.CHARTK)
+        return (isFuncTypeStart(first))
                 && stream.peek(1).getType() == TokenType.IDENFR
                 && stream.peek(2).getType() == TokenType.LPARENT;
     }
@@ -846,8 +858,7 @@ public class Parser {
             return true;
         }
 
-        if (first != TokenType.INTTK
-                && first != TokenType.CHARTK) {
+        if (!isBTypeStart(first)) {
             return false;
         }
 
