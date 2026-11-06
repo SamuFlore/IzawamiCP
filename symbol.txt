@@ -1,5 +1,6 @@
 1 N ConstInt
 1 arr StaticIntArray
+1 djlasjd ConstCharArray
 1 add IntFunc
 2 x Int
 2 y CharArray
