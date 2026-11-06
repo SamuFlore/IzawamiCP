@@ -116,6 +116,11 @@ public class SemanticAnalyzer {
         visit(root);
     }
 
+    // 影响符号表或需要检查语义的
+    // 声明和定义：修改符号表
+    // 块：改变作用域
+    // 表达式：检查语义错误
+    // 其他的递归求解
     public void visit(Node node) {
         if (node instanceof ConstDecl decl) {
             visitConstDecl(decl);

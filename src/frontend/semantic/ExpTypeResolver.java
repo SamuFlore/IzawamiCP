@@ -29,6 +29,7 @@ public class ExpTypeResolver {
     }
 
     // 类型推导入口
+    // 给定 AST 节点，返回表达式类型
     public ValueType infer(Node node) {
         if (node == null) {
             return ValueType.ERROR;
@@ -43,6 +44,7 @@ public class ExpTypeResolver {
             };
         }
 
+        // 需要查符号表的
         if (node instanceof LVal lval) {
             return inferLVal(lval);
         }
