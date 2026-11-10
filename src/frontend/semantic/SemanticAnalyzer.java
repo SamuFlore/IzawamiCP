@@ -509,7 +509,7 @@ public class SemanticAnalyzer {
             }
             return;
         }
-        if (exp == null) { // 非 void 却返回空
+        if (exp == null) { // 非 void 却返回空x f
             errorHandler.addError(
                     ret.getLine(),
                     ErrorType.TYPE_MISMATCH

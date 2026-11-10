@@ -39,12 +39,14 @@ public class SymbolManager {
         return curScope.addSymbol(symbol);
     }
 
-    // 本作用域查询
+    /**
+     * 本作用域查询
+     * */
     public Symbol findCur(String name) {
         return curScope.findLocal(name);
     }
 
-    // 从本作用域开始向外找
+    /** 从本作用域开始向外找*/
     public Symbol findAll(String name) {
         SymbolTable scope = curScope;
         while (scope != null) {
