@@ -5,12 +5,20 @@ import midend.ir.function.Function;
 import midend.ir.instruct.AllocaInstr;
 import midend.ir.instruct.BinaryInstr;
 import midend.ir.instruct.BinaryOp;
+import midend.ir.instruct.BranchInstr;
+import midend.ir.instruct.CallInstr;
+import midend.ir.instruct.GEPInstr;
+import midend.ir.instruct.ICmpInstr;
+import midend.ir.instruct.ICmpPredicate;
 import midend.ir.instruct.Instruction;
 import midend.ir.instruct.LoadInstr;
 import midend.ir.instruct.ReturnInstr;
 import midend.ir.instruct.StoreInstr;
 import midend.ir.type.IRType;
+import midend.ir.type.IRTypes;
 import midend.ir.value.Value;
+
+import java.util.List;
 
 public class IRBuilder {
     private Function curFunc;
@@ -73,6 +81,35 @@ public class IRBuilder {
         return instr;
     }
 
+    public Value buildICmp(ICmpPredicate predicate, Value operand1, Value operand2) {
+        ICmpInstr instr = new ICmpInstr(predicate, operand1, operand2, nextTmpName());
+        emit(instr);
+        return instr;
+    }
+
+    public void buildBr(BasicBlock target) {
+        checkBrTarget(target);
+        emit(new BranchInstr(target));
+    }
+    public void buildBr(Value cond, BasicBlock t, BasicBlock f) {
+        checkBrTarget(t);
+        checkBrTarget(f);
+        emit(new BranchInstr(cond, t, f));
+    }
+
+    public CallInstr buildCall(Function callee, List<Value> rArgs) {
+        String name = callee.getFuncType().getRetType().equals(IRTypes.VOID) ? null : nextTmpName();
+        CallInstr instr = new CallInstr(callee, rArgs, name);
+        emit(instr);
+        return instr;
+    }
+
+    public Value buildGEP(Value ptr, List<Value> indices) {
+        GEPInstr instr = new GEPInstr(ptr, indices, nextTmpName());
+        emit(instr);
+        return instr;
+    }
+
     public void buildRet(Value val) {
         emit(new ReturnInstr(val));
     }
@@ -89,6 +126,18 @@ public class IRBuilder {
             throw new IllegalArgumentException("No insertion point");
         }
         curBlock.addInstr(instr);
+    }
+
+    /**
+     * 检查 block 是否在当前函数，br 只允许同一个函数内跳转
+     */
+    private void checkBrTarget(BasicBlock block) {
+        if (curFunc == null
+                || !curFunc.getBasicBlocks().contains(block)) {
+            throw new IllegalArgumentException(
+                    "BR target not belong to current function"
+            );
+        }
     }
 
     /**

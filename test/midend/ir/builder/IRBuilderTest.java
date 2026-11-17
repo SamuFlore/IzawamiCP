@@ -5,7 +5,10 @@ import midend.ir.function.Function;
 import midend.ir.instruct.BinaryOp;
 import midend.ir.module.IRModule;
 import midend.ir.printer.IRPrinter;
+import midend.ir.type.ArrayType;
 import midend.ir.type.FunctionType;
+import midend.ir.type.IRTypes;
+import midend.ir.type.PointerType;
 import midend.ir.value.ConstInt;
 import midend.ir.value.Value;
 
@@ -150,5 +153,97 @@ public class IRBuilderTest {
         catch (IllegalArgumentException expected) {
             // 预期行为
         }
+    }
+
+    @Test
+    public void testGEP() {
+        IRModule module = new IRModule();
+        IRBuilder builder = new IRBuilder();
+
+        // int read(int a[], int i) { return a[i]; }
+        Function read = new Function(
+                "read",
+                new FunctionType(
+                        IRTypes.I32,
+                        List.of(
+                                new PointerType(IRTypes.I32),
+                                IRTypes.I32
+                        )
+                )
+        );
+
+        module.addFunc(read);
+        builder.setCurFunc(read);
+        builder.setInsertPoint(builder.createBlock("entry"));
+
+        Value ptr = builder.buildGEP(
+                read.getArgs().get(0),
+                List.of(read.getArgs().get(1))
+        );
+
+        assertEquals(new PointerType(IRTypes.I32), ptr.getType());
+
+        Value result = builder.buildLoad(ptr);
+        builder.buildRet(result);
+
+        // int main()
+        Function main = new Function(
+                "main",
+                new FunctionType(IRTypes.I32, List.of())
+        );
+
+        module.addFunc(main);
+        builder.setCurFunc(main);
+        builder.setInsertPoint(builder.createBlock("entry"));
+
+        Value array = builder.buildAlloca(
+                new ArrayType(4, IRTypes.I32)
+        );
+
+        ConstInt zero = new ConstInt(IRTypes.I32, 0);
+        ConstInt two = new ConstInt(IRTypes.I32, 2);
+
+        // a[2] = 42;
+        Value element = builder.buildGEP(
+                array, List.of(zero, two)
+        );
+
+        assertEquals(new PointerType(IRTypes.I32), element.getType());
+
+        builder.buildStore(
+                new ConstInt(IRTypes.I32, 42), element
+        );
+
+        // 数组退化为首元素指针
+        Value first = builder.buildGEP(
+                array, List.of(zero, zero)
+        );
+
+        // read(a, 2);
+        builder.buildCall(read, List.of(first, two));
+        builder.buildRet(zero);
+
+        String ir = new IRPrinter().print(module);
+
+        String expected = """
+            define i32 @read(i32* %0, i32 %1) {
+            entry:
+            \t%t0 = getelementptr i32, i32* %0, i32 %1
+            \t%t1 = load i32, i32* %t0
+            \tret i32 %t1
+            }
+
+            define i32 @main() {
+            entry:
+            \t%t2 = alloca [4 x i32]
+            \t%t3 = getelementptr [4 x i32], [4 x i32]* %t2, i32 0, i32 2
+            \tstore i32 42, i32* %t3
+            \t%t4 = getelementptr [4 x i32], [4 x i32]* %t2, i32 0, i32 0
+            \t%t5 = call i32 @read(i32* %t4, i32 2)
+            \tret i32 0
+            }
+            """;
+
+        assertEquals(expected.strip(), ir.strip());
     }
 }

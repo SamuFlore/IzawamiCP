@@ -5,6 +5,10 @@ import midend.ir.function.Function;
 import midend.ir.global.GlobalVar;
 import midend.ir.instruct.AllocaInstr;
 import midend.ir.instruct.BinaryInstr;
+import midend.ir.instruct.BranchInstr;
+import midend.ir.instruct.CallInstr;
+import midend.ir.instruct.GEPInstr;
+import midend.ir.instruct.ICmpInstr;
 import midend.ir.instruct.Instruction;
 import midend.ir.instruct.LoadInstr;
 import midend.ir.instruct.ReturnInstr;
@@ -114,55 +118,161 @@ public class IRPrinter {
      */
     private void printInstruction(StringBuilder sb, Instruction instr) {
         if (instr instanceof AllocaInstr alloca) {
-            printResultName(sb, instr);
-            sb.append("alloca ")
-                    .append(formatType(alloca.getAllocaType()));
+            printAllocaInstr(sb, alloca);
         }
         else if (instr instanceof LoadInstr load) {
-            Value pointer = load.getPointer();
-            printResultName(sb, instr);
-            sb.append("load ")
-                    .append(formatType(load.getType()))
-                    .append(", ")
-                    .append(formatType(pointer.getType()))
-                    .append(' ')
-                    .append(formatValue(pointer));
+            printLoadInstr(sb, load);
         }
         else if (instr instanceof StoreInstr store) {
-            Value val = store.getValue();
-            Value pointer = store.getPointer();
-
-            sb.append("store ")
-                    .append(formatType(val.getType()))
-                    .append(' ')
-                    .append(formatValue(val))
-                    .append(", ")
-                    .append(formatType(pointer.getType()))
-                    .append(' ')
-                    .append(formatValue(pointer));
+            printStoreInstr(sb, store);
         }
         else if (instr instanceof BinaryInstr binary) {
-            printResultName(sb, binary);
-
-            sb.append(binary.getOpcode())
-                    .append(' ')
-                    .append(formatType(binary.getType()))
-                    .append(' ')
-                    .append(formatValue(binary.getOperand1()))
-                    .append(", ")
-                    .append(formatValue(binary.getOperand2()));
+            printBinaryInstr(sb, binary);
         }
         else if (instr instanceof ReturnInstr ret) {
-            if (!ret.hasRetValue()) {
-                sb.append("ret void");
+            printReturnInstr(sb, ret);
+        }
+        else if (instr instanceof ICmpInstr icmp) {
+            printICmpInstr(sb, icmp);
+        }
+        else if (instr instanceof BranchInstr branch) {
+            printBranchInstr(sb, branch);
+        }
+        else if (instr instanceof CallInstr call) {
+            printCallInstr(sb, call);
+        }
+        else if (instr instanceof GEPInstr gep) {
+            printGEPInstr(sb, gep);
+        }
+        else {
+            throw new UnsupportedOperationException(
+                    "Unsupported instruction: "
+                            + instr.getClass().getSimpleName()
+            );
+        }
+    }
+
+    private void printAllocaInstr(StringBuilder sb, AllocaInstr instr) {
+        printResultName(sb, instr);
+        sb.append("alloca ")
+                .append(formatType(instr.getAllocaType()));
+    }
+
+    private void printLoadInstr(StringBuilder sb, LoadInstr instr) {
+        Value pointer = instr.getPointer();
+        printResultName(sb, instr);
+        sb.append("load ")
+                .append(formatType(instr.getType()))
+                .append(", ")
+                .append(formatType(pointer.getType()))
+                .append(' ')
+                .append(formatValue(pointer));
+    }
+
+    private void printStoreInstr(StringBuilder sb, StoreInstr instr) {
+        Value value = instr.getValue();
+        Value pointer = instr.getPointer();
+
+        sb.append("store ")
+                .append(formatType(value.getType()))
+                .append(' ')
+                .append(formatValue(value))
+                .append(", ")
+                .append(formatType(pointer.getType()))
+                .append(' ')
+                .append(formatValue(pointer));
+    }
+
+    private void printBinaryInstr(StringBuilder sb, BinaryInstr instr) {
+        printResultName(sb, instr);
+        sb.append(instr.getOpcode())
+                .append(' ')
+                .append(formatType(instr.getType()))
+                .append(' ')
+                .append(formatValue(instr.getOperand1()))
+                .append(", ")
+                .append(formatValue(instr.getOperand2()));
+    }
+
+    private void printReturnInstr(StringBuilder sb, ReturnInstr instr) {
+        if (!instr.hasRetValue()) {
+            sb.append("ret void");
+        }
+        else {
+            Value value = instr.getRetValue();
+            sb.append("ret ")
+                    .append(formatType(value.getType()))
+                    .append(' ')
+                    .append(formatValue(value));
+        }
+    }
+
+    private void printICmpInstr(StringBuilder sb, ICmpInstr instr) {
+        printResultName(sb, instr);
+        sb.append("icmp ")
+                .append(instr.getPredicate().getText())
+                .append(' ')
+                .append(formatType(instr.getOperand1().getType()))
+                .append(' ')
+                .append(formatValue(instr.getOperand1()))
+                .append(", ")
+                .append(formatValue(instr.getOperand2()));
+    }
+
+    private void printBranchInstr(StringBuilder sb, BranchInstr instr) {
+        if (instr.isConditional()) {
+            sb.append("br i1 ")
+                    .append(formatValue(instr.getCond()))
+                    .append(", label ")
+                    .append(formatValue(instr.getTrueBlock()))
+                    .append(", label ")
+                    .append(formatValue(instr.getFalseBlock()));
+        }
+        else {
+            sb.append("br label ")
+                    .append(formatValue(instr.getTarget()));
+        }
+    }
+
+    private void printCallInstr(StringBuilder sb, CallInstr instr) {
+        if (instr.hasName()) {
+            printResultName(sb, instr);
+        }
+
+        sb.append("call ")
+                .append(formatType(instr.getType()))
+                .append(' ')
+                .append(formatValue(instr.getCallee()))
+                .append('(');
+
+        for (int i = 0; i < instr.getRArgs().size(); i++) {
+            if (i > 0) {
+                sb.append(", ");
             }
-            else {
-                Value val = ret.getRetValue();
-                sb.append("ret ")
-                        .append(formatType(val.getType()))
-                        .append(' ')
-                        .append(formatValue(val));
-            }
+
+            Value arg = instr.getRArgs().get(i);
+            sb.append(formatType(arg.getType()))
+                    .append(' ')
+                    .append(formatValue(arg));
+        }
+
+        sb.append(')');
+    }
+
+    private void printGEPInstr(StringBuilder sb, GEPInstr instr) {
+        printResultName(sb, instr);
+        sb.append(instr.getOpcode()).append(' ')
+                .append(formatType(instr.getSourceType()))
+                .append(", ")
+                .append(formatType(instr.getPointer().getType()))
+                .append(' ')
+                .append(formatValue(instr.getPointer()));
+
+        for (Value index : instr.getIndices()) {
+            sb.append(", ")
+                    .append(formatType(index.getType()))
+                    .append(' ')
+                    .append(formatValue(index));
         }
     }
 

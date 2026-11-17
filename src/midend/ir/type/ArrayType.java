@@ -24,6 +24,14 @@ public class ArrayType extends IRType {
         this.elemType = elemType;
     }
 
+    public long getLen() {
+        return len;
+    }
+
+    public IRType getElemType() {
+        return elemType;
+    }
+
     @Override
     public String toString() {
         return "[" + len + " x " + elemType + "]";
