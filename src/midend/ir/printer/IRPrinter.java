@@ -3,22 +3,10 @@ package midend.ir.printer;
 import midend.ir.block.BasicBlock;
 import midend.ir.function.Function;
 import midend.ir.global.GlobalVar;
-import midend.ir.instruct.AllocaInstr;
-import midend.ir.instruct.BinaryInstr;
-import midend.ir.instruct.BranchInstr;
-import midend.ir.instruct.CallInstr;
-import midend.ir.instruct.GEPInstr;
-import midend.ir.instruct.ICmpInstr;
-import midend.ir.instruct.Instruction;
-import midend.ir.instruct.LoadInstr;
-import midend.ir.instruct.ReturnInstr;
-import midend.ir.instruct.StoreInstr;
+import midend.ir.instruct.*;
 import midend.ir.module.IRModule;
 import midend.ir.type.IRType;
-import midend.ir.value.Const;
-import midend.ir.value.ConstInt;
-import midend.ir.value.ConstZero;
-import midend.ir.value.Value;
+import midend.ir.value.*;
 
 /**
  * 输出 IR
@@ -143,6 +131,9 @@ public class IRPrinter {
         }
         else if (instr instanceof GEPInstr gep) {
             printGEPInstr(sb, gep);
+        }
+        else if (instr instanceof CastInstr cast) {
+            printCastInstr(sb, cast);
         }
         else {
             throw new UnsupportedOperationException(
@@ -276,6 +267,18 @@ public class IRPrinter {
         }
     }
 
+    private void printCastInstr(StringBuilder sb, CastInstr instr) {
+        printResultName(sb, instr);
+
+        sb.append(instr.getOpcode())
+                .append(' ')
+                .append(formatType(instr.getOperand().getType()))
+                .append(' ')
+                .append(formatValue(instr.getOperand()))
+                .append(" to ")
+                .append(formatType(instr.getType()));
+    }
+
     /**
      * %name =
      */
@@ -300,16 +303,8 @@ public class IRPrinter {
         if (value == null) {
             throw new IllegalArgumentException("Null IR value");
         }
-        if (value instanceof Const) {
-            if (value instanceof ConstInt
-                    || value instanceof ConstZero) {
-                return value.toString();
-            }
-
-            throw new UnsupportedOperationException(
-                    "Unsupported constant: "
-                            + value.getClass().getSimpleName()
-            );
+        if (value instanceof Const) { // 初始化器 或 常量
+            return value.toString();
         }
         String name = requireName(value);
         if (value instanceof GlobalVar

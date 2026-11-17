@@ -2,20 +2,10 @@ package midend.ir.builder;
 
 import midend.ir.block.BasicBlock;
 import midend.ir.function.Function;
-import midend.ir.instruct.AllocaInstr;
-import midend.ir.instruct.BinaryInstr;
-import midend.ir.instruct.BinaryOp;
-import midend.ir.instruct.BranchInstr;
-import midend.ir.instruct.CallInstr;
-import midend.ir.instruct.GEPInstr;
-import midend.ir.instruct.ICmpInstr;
-import midend.ir.instruct.ICmpPredicate;
-import midend.ir.instruct.Instruction;
-import midend.ir.instruct.LoadInstr;
-import midend.ir.instruct.ReturnInstr;
-import midend.ir.instruct.StoreInstr;
+import midend.ir.instruct.*;
 import midend.ir.type.IRType;
 import midend.ir.type.IRTypes;
+import midend.ir.type.IntegerType;
 import midend.ir.value.Value;
 
 import java.util.List;
@@ -97,7 +87,7 @@ public class IRBuilder {
         emit(new BranchInstr(cond, t, f));
     }
 
-    public CallInstr buildCall(Function callee, List<Value> rArgs) {
+    public Value buildCall(Function callee, List<Value> rArgs) {
         String name = callee.getFuncType().getRetType().equals(IRTypes.VOID) ? null : nextTmpName();
         CallInstr instr = new CallInstr(callee, rArgs, name);
         emit(instr);
@@ -106,6 +96,12 @@ public class IRBuilder {
 
     public Value buildGEP(Value ptr, List<Value> indices) {
         GEPInstr instr = new GEPInstr(ptr, indices, nextTmpName());
+        emit(instr);
+        return instr;
+    }
+
+    public Value buildCast(CastOp op, Value src, IntegerType targType) {
+        CastInstr instr = new CastInstr(op, src, targType, nextTmpName());
         emit(instr);
         return instr;
     }
