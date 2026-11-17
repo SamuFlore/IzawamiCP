@@ -4,9 +4,15 @@ import frontend.ast.CompUnit;
 import frontend.ast.Node;
 import frontend.ast.block.Block;
 import frontend.ast.block.BlockItem;
+import frontend.ast.decl.BType;
 import frontend.ast.decl.Decl;
+import frontend.ast.exp.AddExp;
 import frontend.ast.exp.Exp;
+import frontend.ast.exp.MulExp;
 import frontend.ast.exp.Number;
+import frontend.ast.exp.PrimaryExp;
+import frontend.ast.exp.UnaryExp;
+import frontend.ast.exp.UnaryOp;
 import frontend.ast.func.MainFuncDef;
 import frontend.ast.stmt.Stmt;
 import frontend.ast.token.TokenNode;
@@ -14,10 +20,14 @@ import frontend.lexer.Token;
 import frontend.lexer.TokenType;
 import midend.ir.builder.IRBuilder;
 import midend.ir.function.Function;
+import midend.ir.instruct.BinaryOp;
+import midend.ir.instruct.CastOp;
+import midend.ir.instruct.ICmpPredicate;
 import midend.ir.module.IRModule;
 import midend.ir.runtime.RuntimeLib;
 import midend.ir.type.FunctionType;
 import midend.ir.type.IRTypes;
+import midend.ir.type.IntegerType;
 import midend.ir.value.ConstInt;
 import midend.ir.value.Value;
 
@@ -82,9 +92,24 @@ public class IRGenerator {
         }
     }
 
+    /**
+     * Stmt → [Exp] ';'
+     */
     private void genStmt(Stmt stmt) {
-        if (stmt.getStmtType() == Stmt.StmtType.RETURN) {
-            genReturn(stmt);
+        switch (stmt.getStmtType()) {
+            case RETURN -> genReturn(stmt);
+            case EXP -> genExpStmt(stmt);
+            default -> throw new UnsupportedOperationException(
+                    "Statement not supported yet: " + stmt.getStmtType()
+            );
+        }
+    }
+
+    private void genExpStmt(Stmt stmt) {
+        for (Node child : stmt.getChildren()) {
+            if (child instanceof Exp exp) {
+                genExp(exp);
+            }
         }
     }
 
@@ -100,23 +125,163 @@ public class IRGenerator {
         builder.buildRet();
     }
 
-    private Value genExp(Node node) {
-        if (node instanceof Number number) {
-            Token token = ((TokenNode) number.getChildren().get(0)).getToken();
+    /**
+     * Exp → AddExp
+     */
+    private Value genExp(Exp exp) {
+        return genAddExp((AddExp) exp.getChildren().get(0));
+    }
 
-            if (token.getType() == TokenType.INTCON) {
-                return new ConstInt(IRTypes.I32, Long.parseLong(token.getContent()));
-            }
+    /**
+     * AddExp → MulExp | AddExp ('+' | '−') MulExp
+     */
+    private Value genAddExp(AddExp exp) {
+        List<Node> children = exp.getChildren();
+
+        if (children.size() == 1) {
+            return genMulExp((MulExp) children.get(0));
+        }
+        Value left = genAddExp((AddExp) children.get(0));
+        Token op = ((TokenNode) children.get(1)).getToken();
+        Value right = genMulExp((MulExp) children.get(2));
+
+        BinaryOp binaryOp = op.getType() == TokenType.PLUS ? BinaryOp.ADD : BinaryOp.SUB;
+
+        return builder.buildBinary(binaryOp, left, right);
+    }
+
+    /**
+     * MulExp → UnaryExp | MulExp ('*' | '/' | '%') UnaryExp
+     */
+    private Value genMulExp(MulExp exp) {
+        List<Node> children = exp.getChildren();
+
+        if (children.size() == 1) {
+            return genUnaryExp((UnaryExp) children.get(0));
         }
 
-        if (node.getChildren().size() == 1) {
-            return genExp(node.getChildren().get(0));
+        Value left = genMulExp((MulExp) children.get(0));
+        Token op = ((TokenNode) children.get(1)).getToken();
+        Value right = genUnaryExp((UnaryExp) children.get(2));
+
+        boolean isChar = left.getType().equals(IRTypes.I8); // char 无符号，int 有符号
+        BinaryOp binaryOp = switch (op.getType()) {
+            case MULT -> BinaryOp.MUL;
+            case DIV -> isChar ? BinaryOp.UDIV : BinaryOp.SDIV;
+            case MOD -> isChar ? BinaryOp.UREM : BinaryOp.SREM;
+            default -> throw new UnsupportedOperationException();
+        };
+        return builder.buildBinary(binaryOp, left, right);
+    }
+
+    /**
+     * UnaryExp → PrimaryExp | Ident '(' [FuncRParams] ')' | UnaryOp UnaryExp | '(' BType ')' UnaryExp
+     */
+    private Value genUnaryExp(UnaryExp exp) {
+        List<Node> children = exp.getChildren();
+        Node first = children.get(0);
+        // PrimaryExp
+        if (first instanceof PrimaryExp primary) {
+            return genPrimaryExp(primary);
         }
 
+        // UnaryOp UnaryExp
+        if (first instanceof UnaryOp unaryOp) {
+            Value operand = genUnaryExp((UnaryExp) children.get(1));
+            return genUnaryOp(unaryOp, operand);
+        }
+
+        // '(' BType ')' UnaryExp
+        if (first instanceof TokenNode tokenNode && tokenNode.getToken().getType() == TokenType.LPARENT) {
+            BType type = (BType) children.get(1);
+            Value operand = genUnaryExp((UnaryExp) children.get(3));
+            return genCast(type, operand);
+        }
+
+        // TODO: func call
         throw new UnsupportedOperationException(
-                "Expression not supported yet: "
-                        + node.getClass().getSimpleName()
+                "Function call not supported yet"
         );
+    }
+
+    /**
+     * UnaryOp → '+' | '−' | '!'
+     */
+    private Value genUnaryOp(UnaryOp op, Value operand) {
+        Token token = ((TokenNode) op.getChildren().get(0)).getToken();
+        ConstInt ZERO = new ConstInt((IntegerType) operand.getType(), 0);
+
+        return switch (token.getType()) {
+            case PLUS -> operand;
+            case MINU -> builder.buildBinary(BinaryOp.SUB, ZERO, operand);
+            case NOT -> {
+                // !x 等价于 x == 0
+                Value res = builder.buildICmp(ICmpPredicate.EQ, operand, ZERO);
+                yield builder.buildCast(CastOp.ZEXT, res, IRTypes.I32);
+            }
+            default -> throw new IllegalStateException();
+        };
+    }
+
+    private Value genCast(BType type, Value operand) {
+        Token token = ((TokenNode) type.getChildren().get(0)).getToken();
+
+        IntegerType targType = token.getType() == TokenType.INTTK ? IRTypes.I32 : IRTypes.I8;
+        if (operand.getType().equals(targType)) {
+            return operand;
+        }
+        CastOp op = targType.equals(IRTypes.I32) ? CastOp.ZEXT : CastOp.TRUNC;
+        return builder.buildCast(op, operand, targType);
+    }
+
+    /**
+     * PrimaryExp → '(' Exp ')' | LVal | Number
+     */
+    private Value genPrimaryExp(PrimaryExp exp) {
+        List<Node> children = exp.getChildren();
+        Node first = children.get(0);
+
+        if (first instanceof Number number) {
+            return genNumber(number);
+        }
+
+        if (children.size() == 3) {
+            return genExp((Exp) children.get(1));
+        }
+
+        // TODO: LVal
+        throw new UnsupportedOperationException();
+    }
+
+    /**
+     * Number → IntConst | CharConst
+     */
+    private Value genNumber(Number number) {
+        Token token = ((TokenNode) number.getChildren().get(0)).getToken();
+
+        if (token.getType() == TokenType.INTCON) {
+            return new ConstInt(IRTypes.I32, Long.parseLong(token.getContent()));
+        }
+
+        return new ConstInt(IRTypes.I8, decodeChar(token.getContent()));
+    }
+
+
+    // HELPER //
+    private int decodeChar(String content) {
+        if (content.charAt(1) != '\\') {
+            return content.charAt(1);
+        }
+
+        return switch (content.charAt(2)) {
+            case 'n' -> '\n';
+            case 't' -> '\t';
+            case 'r' -> '\r';
+            case '0' -> '\0';
+            case '\\' -> '\\';
+            case '\'' -> '\'';
+            default -> throw new IllegalStateException();
+        };
     }
 
     private void genDecl(Decl decl) {

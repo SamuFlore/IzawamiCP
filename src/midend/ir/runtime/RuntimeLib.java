@@ -15,7 +15,7 @@ import java.util.List;
 public class RuntimeLib {
     private final Function getInt;
     private final Function getChar;
-    private final Function getString;
+    private final Function getStr;
     private final Function putInt;
     private final Function putChar;
     private final Function putStr;
@@ -26,11 +26,11 @@ public class RuntimeLib {
         getInt = declare(module, "get_int", IRTypes.I32);
         getChar = declare(module, "get_char", IRTypes.I8);
         // get_string(首地址, 缓冲区长度)
-        getString = declare(module, "get_string", IRTypes.VOID, charPtr, IRTypes.I32);
+        getStr = declare(module, "get_string", IRTypes.VOID, charPtr, IRTypes.I32);
         putInt = declare(module, "put_int", IRTypes.VOID, IRTypes.I32);
         putChar = declare(module, "put_char", IRTypes.VOID, IRTypes.I8);
         // put_str(首地址)
-        putStr = declare(module, "put_str", IRTypes.VOID, charPtr);
+        putStr = declare(module, "put_string", IRTypes.VOID, charPtr);
     }
 
     /**
@@ -50,8 +50,8 @@ public class RuntimeLib {
         return getInt;
     }
 
-    public Function getGetString() {
-        return getString;
+    public Function getGetStr() {
+        return getStr;
     }
 
     public Function getPutChar() {
