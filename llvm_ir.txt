@@ -1,0 +1,37 @@
+@N = constant i32 5
+@arr = global [5 x i32] zeroinitializer
+@djlasjd = constant [20 x i8] [i8 57, i8 49, i8 50, i8 100, i8 100, i8 105, i8 115, i8 97, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0, i8 0]
+
+declare i32 @get_int()
+
+declare i8 @get_char()
+
+declare void @get_string(i8* %0, i32 %1)
+
+declare void @put_int(i32 %0)
+
+declare void @put_char(i8 %0)
+
+declare void @put_string(i8* %0)
+
+define i32 @add(i32 %0, i8* %1) {
+entry:
+	%t0 = alloca i32
+	%t1 = alloca i32
+	%t3 = alloca i8
+	store i32 %0, i32* %t0
+	%t2 = load i32, i32* %t0
+	store i32 %t2, i32* %t1
+	store i8 65, i8* %t3
+	%t4 = load i32, i32* %t1
+	ret i32 %t4
+}
+
+define i32 @main() {
+entry:
+	%t5 = alloca i32
+	%t6 = alloca i32
+	store i32 1, i32* %t5
+	store i32 2, i32* %t6
+	ret i32 0
+}

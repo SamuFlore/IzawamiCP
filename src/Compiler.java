@@ -7,6 +7,9 @@ import frontend.parser.ParserOutput;
 import frontend.semantic.SemanticAnalyzer;
 import frontend.semantic.SymbolOutput;
 import io.FileIO;
+import midend.ir.generator.IRGenerator;
+import midend.ir.module.IRModule;
+import midend.ir.printer.IRPrinter;
 
 import java.io.IOException;
 import java.util.List;
@@ -28,17 +31,22 @@ public class Compiler {
         SemanticAnalyzer semanticAnalyzer = new SemanticAnalyzer(errorHandler);
         semanticAnalyzer.analyze(root);
 
+        // 错误处理
         if (errorHandler.hasError()) {
             FileIO.writeFileByLine(
                     "error.txt",
                     errorHandler.sortErrors()
             );
         }
-        else {
-            FileIO.writeFileByLine(
-                    "symbol.txt",
-                    SymbolOutput.generateOutput(semanticAnalyzer.getSymbolManager())
-            );
-        }
+
+        // LLVM IR 生成
+        IRGenerator generator = new IRGenerator(semanticAnalyzer.getSemanticModel());
+        IRModule module = generator.generateIR(root);
+
+        IRPrinter printer = new IRPrinter();
+        String ir = printer.print(module);
+
+        FileIO.writeFile("llvm_ir.txt", ir);
+
     }
 }

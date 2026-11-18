@@ -22,4 +22,8 @@ public class FileIO {
             }
         }
     }
+
+    public static void writeFile(String filename, String content) throws IOException {
+        Files.writeString(Path.of(filename), content, StandardCharsets.UTF_8);
+    }
 }
