@@ -127,6 +127,10 @@ public class IRBuilder {
         emit(new ReturnInstr());
     }
 
+    public void buildUnreachable() {
+        emit(new UnreachableInstr());
+    }
+
     /**
      * 插入指令 instr
      */

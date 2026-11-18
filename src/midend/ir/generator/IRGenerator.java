@@ -11,6 +11,7 @@ import frontend.ast.func.FuncDef;
 import frontend.ast.func.FuncFParam;
 import frontend.ast.func.FuncFParams;
 import frontend.ast.func.MainFuncDef;
+import frontend.ast.stmt.CaseStmt;
 import frontend.ast.stmt.Stmt;
 import frontend.ast.token.TokenNode;
 import frontend.lexer.Token;
@@ -33,7 +34,9 @@ import midend.ir.runtime.RuntimeLib;
 import midend.ir.type.*;
 import midend.ir.value.*;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 
 public class IRGenerator {
@@ -44,6 +47,23 @@ public class IRGenerator {
     private RuntimeLib runtime;
     private ConstExprEvaluator constEvaluator;
     private int staticCounter;
+    private int blockCounter;
+
+    /**
+     * 控制流上下文栈
+     */
+    private Deque<ControlContext> controlStack = new ArrayDeque<>();
+
+    private static class ControlContext {
+        final BasicBlock breakTarget;
+        final BasicBlock continueTarget;
+        boolean breakUsed = false;
+
+        ControlContext(BasicBlock breakTarget, BasicBlock continueTarget) {
+            this.breakTarget = breakTarget;
+            this.continueTarget = continueTarget;
+        }
+    }
 
     public IRGenerator(SemanticModel semanticModel) {
         this.semanticModel = semanticModel;
@@ -193,6 +213,11 @@ public class IRGenerator {
             case EXP -> genExpStmt(stmt);
             case ASSIGN -> genAssignStmt(stmt);
             case BLOCK -> genBlock(findChild(stmt, Block.class));
+            case IF -> genIfStmt(stmt);
+            case WHILE -> genWhileStmt(stmt);
+            case BREAK -> genBreakStmt();
+            case CONTINUE -> genContinueStmt();
+            case SWITCH -> genSwitchStmt(stmt);
             default -> throw new UnsupportedOperationException(
                     "Statement not supported yet: " + stmt.getStmtType()
             );
@@ -200,6 +225,249 @@ public class IRGenerator {
     }
 
     // Stmt 相关 //
+
+    /**
+     * 'switch' '(' Exp ')' '{' { CaseStmt } '}'
+     * CaseStmt → 'case' Number ':' { Stmt } | 'default' ':' { Stmt }
+     */
+    private void genSwitchStmt(Stmt stmt) {
+        Exp exp = findChild(stmt, Exp.class);
+        Value selector = genExp(exp);
+
+        List<CaseStmt> cases = new ArrayList<>();
+
+        for (Node child : stmt.getChildren()) {
+            if (child instanceof CaseStmt clause) {
+                cases.add(clause);
+            }
+        }
+
+        List<BasicBlock> caseBlocks = new ArrayList<>();
+
+        for (int i = 0; i < cases.size(); i++) {
+            caseBlocks.add(newBlock("switch.case"));
+        }
+
+        BasicBlock endBlock = newBlock("switch.end");
+
+        List<Integer> caseIndices = new ArrayList<>();
+        int defaultIndex = -1;
+
+        for (int i = 0; i < cases.size(); i++) {
+            Number number = findChild(cases.get(i), Number.class);
+
+            if (number == null) { // default
+                defaultIndex = i;
+            } else {
+                caseIndices.add(i);
+            }
+        }
+
+        BasicBlock fallback = defaultIndex >= 0
+                ? caseBlocks.get(defaultIndex)
+                : endBlock;
+
+        // 依次比较各个 case 标签
+        for (int j = 0; j < caseIndices.size(); j++) {
+            int caseIndex = caseIndices.get(j);
+
+            Number number = findChild(cases.get(caseIndex), Number.class);
+
+            Value caseValue = genNumber(number);
+
+            BasicBlock nextTest = j + 1 < caseIndices.size()
+                    ? newBlock("switch.test")
+                    : fallback;
+
+            Value equal = builder.buildICmp(ICmpPredicate.EQ, selector, caseValue);
+
+            builder.buildBr(equal, caseBlocks.get(caseIndex), nextTest);
+
+            if (j + 1 < caseIndices.size()) {
+                builder.setInsertPoint(nextTest);
+            }
+        }
+
+        // 没有 case，直接进入 default 或 switch.end
+        if (caseIndices.isEmpty()) {
+            builder.buildBr(fallback);
+        }
+
+        ControlContext context = new ControlContext(endBlock, null);
+
+        // 无 default 时，匹配失败一定可以到达 endBlock
+        boolean exitReachable = defaultIndex < 0;
+
+        controlStack.push(context);
+
+        try {
+            // 按顺序生成 case
+            for (int i = 0; i < cases.size(); i++) {
+                builder.setInsertPoint(caseBlocks.get(i));
+
+                CaseStmt clause = cases.get(i);
+
+                for (Node child : clause.getChildren()) {
+                    if (builder.getCurBlock().isTerminated()) {
+                        break;
+                    }
+                    if (child instanceof Stmt s) {
+                        genStmt(s);
+                    }
+                }
+
+                // 没有 break/return/continue，则下一 case
+                if (!builder.getCurBlock().isTerminated()) {
+                    BasicBlock next = i + 1 < cases.size()
+                            ? caseBlocks.get(i + 1)
+                            : endBlock;
+
+                    builder.buildBr(next);
+
+                    if (next == endBlock) {
+                        exitReachable = true;
+                    }
+                }
+            }
+        } finally {
+            controlStack.pop();
+        }
+        // 要么某个 case 不满足，下一个是出口
+        // 要么某个 case 用了 break，必定跳转出口
+        exitReachable |= context.breakUsed;
+
+        builder.setInsertPoint(endBlock);
+        // 不能跳转出口
+        if (!exitReachable) {
+            builder.buildUnreachable();
+        }
+    }
+
+    /**
+     * 'if' '(' Cond ')' Stmt [ 'else' Stmt ]
+     */
+    private void genIfStmt(Stmt stmt) {
+        Cond cond = findChild(stmt, Cond.class);
+        List<Stmt> branches = new ArrayList<>();
+
+        for (Node child : stmt.getChildren()) {
+            if (child instanceof Stmt s) {
+                branches.add(s);
+            }
+        }
+
+        BasicBlock thenBlock = newBlock("if.then");
+
+        if (branches.size() == 1) {
+            // 无 else
+            BasicBlock endBlock = newBlock("if.end");
+            genCond(cond, thenBlock, endBlock);
+
+            builder.setInsertPoint(thenBlock);
+            genStmt(branches.get(0));
+
+            if (!builder.getCurBlock().isTerminated()) {
+                builder.buildBr(endBlock);
+            }
+            builder.setInsertPoint(endBlock);
+            return;
+        }
+
+        // 有 else
+        BasicBlock elseBlock = newBlock("if.else");
+        genCond(cond, thenBlock, elseBlock);
+
+        builder.setInsertPoint(thenBlock);
+        genStmt(branches.get(0));
+
+        BasicBlock thenExit = builder.getCurBlock();
+        boolean thenOpen = !thenExit.isTerminated(); // 如果 then 有 return，则不 open
+
+        builder.setInsertPoint(elseBlock);
+        genStmt(branches.get(1));
+
+        BasicBlock elseExit = builder.getCurBlock();
+        boolean elseOpen = !elseExit.isTerminated(); // 同上
+
+        // then 和 else 都 return，则此处必定早就 return
+        if (!thenOpen && !elseOpen) {
+            return;
+        }
+
+        BasicBlock endBlock = newBlock("if.end");
+
+        if (thenOpen) {
+            builder.setInsertPoint(thenExit);
+            builder.buildBr(endBlock);
+        }
+        if (elseOpen) {
+            builder.setInsertPoint(elseExit);
+            builder.buildBr(endBlock);
+        }
+        builder.setInsertPoint(endBlock);
+    }
+
+    /**
+     * 'while' '(' Cond ')' Stmt
+     */
+    private void genWhileStmt(Stmt stmt) {
+        Cond cond = findChild(stmt, Cond.class);
+        Stmt body = findChild(stmt, Stmt.class);
+
+        BasicBlock condBlock = newBlock("while.cond");
+        BasicBlock bodyBlock = newBlock("while.body");
+        BasicBlock endBlock = newBlock("while.end");
+
+        builder.buildBr(condBlock);
+
+        builder.setInsertPoint(condBlock);
+        genCond(cond, bodyBlock, endBlock);
+
+        builder.setInsertPoint(bodyBlock);
+
+        ControlContext context = new ControlContext(endBlock, condBlock);
+        controlStack.push(context);
+
+        try {
+            genStmt(body);
+        } finally {
+            controlStack.pop();
+        }
+
+        if (!builder.getCurBlock().isTerminated()) {
+            builder.buildBr(condBlock);
+        }
+
+        builder.setInsertPoint(endBlock);
+    }
+
+    private void genBreakStmt() {
+        ControlContext context = controlStack.peek();
+
+        if (context == null) {
+            throw new IllegalStateException(
+                    "break outside while or switch"
+            );
+        }
+
+        builder.buildBr(context.breakTarget);
+        context.breakUsed = true;
+    }
+
+    private void genContinueStmt() {
+        for (ControlContext context : controlStack) {
+            // 沿栈向外寻找最近的 while
+            if (context.continueTarget != null) {
+                builder.buildBr(context.continueTarget);
+                return;
+            }
+        }
+
+        throw new IllegalStateException(
+                "continue outside while"
+        );
+    }
+
     /**
      * LVal '=' Exp ';'
      */
@@ -376,15 +644,12 @@ public class IRGenerator {
         if (first instanceof Number number) {
             return genNumber(number);
         }
-
-        if (first instanceof LVal lval) {
+        else if (first instanceof LVal lval) {
             return genLVal(lval);
         }
-
-        if (children.size() == 3) {
+        else if (children.size() == 3) {
             return genExp((Exp) children.get(1));
         }
-
 
         throw new UnsupportedOperationException();
     }
@@ -648,6 +913,112 @@ public class IRGenerator {
         }
     }
 
+    /**
+     * Cond → LOrExp
+     */
+    private void genCond(Cond cond, BasicBlock t, BasicBlock f) {
+        LOrExp exp = (LOrExp) cond.getChildren().get(0);
+        genLOrBranch(exp, t, f);
+    }
+
+    /**
+     * LOrExp → LAndExp | LOrExp '||' LAndExp
+     */
+    private void genLOrBranch(LOrExp exp, BasicBlock t, BasicBlock f) {
+        List<Node> children = exp.getChildren();
+        if (children.size() == 1) {
+            genLAndBranch((LAndExp) children.get(0), t, f);
+            return;
+        }
+
+        BasicBlock rhs = newBlock("lor.rhs");
+        // 短路求值：左侧为真直接成功
+        genLOrBranch((LOrExp) children.get(0), t, rhs);
+        builder.setInsertPoint(rhs);
+
+        genLAndBranch((LAndExp) children.get(2), t, f);
+    }
+
+    /**
+     * LAndExp → EqExp | LAndExp '&&' EqExp
+     */
+    private void genLAndBranch(LAndExp exp, BasicBlock t, BasicBlock f) {
+        List<Node> children = exp.getChildren();
+        if (children.size() == 1) {
+            genEqBranch((EqExp) children.get(0), t, f);
+            return;
+        }
+
+        BasicBlock rhs = newBlock("land.rhs");
+
+        // 短路求值：左侧为假直接失败
+        genLAndBranch((LAndExp) children.get(0), rhs, f);
+        builder.setInsertPoint(rhs);
+
+        genEqBranch((EqExp) children.get(2), t, f);
+    }
+
+    /**
+     * EqExp → RelExp | EqExp ('==' | '!=') RelExp
+     */
+    private void genEqBranch(EqExp exp, BasicBlock t, BasicBlock f) {
+        Value value = genEqExp(exp);
+        builder.buildBr(toI1(value), t, f);
+    }
+
+    /**
+     * EqExp → RelExp | EqExp ('==' | '!=') RelExp
+     */
+    private Value genEqExp(EqExp exp) {
+        List<Node> children = exp.getChildren();
+        if (children.size() == 1) {
+            return genRelExp((RelExp) children.get(0));
+        }
+
+        Value left = genEqExp((EqExp) children.get(0));
+        Value right = genRelExp((RelExp) children.get(2));
+        Token op = ((TokenNode) children.get(1)).getToken();
+
+        ICmpPredicate predicate = switch (op.getType()) {
+            case EQL -> ICmpPredicate.EQ;
+            case NEQ  -> ICmpPredicate.NE;
+            default -> throw new IllegalStateException();
+        };
+
+        Value res = builder.buildICmp(predicate, left, right);
+
+        return builder.buildCast(CastOp.ZEXT, res, IRTypes.I32);
+    }
+
+    /**
+     * RelExp → AddExp | RelExp ('<' | '>' | '<=' | '>=') AddExp
+     */
+    private Value genRelExp(RelExp exp) {
+        List<Node> children = exp.getChildren();
+
+        if (children.size() == 1) {
+            return genAddExp((AddExp) children.get(0));
+        }
+
+        Value left = genRelExp((RelExp) children.get(0));
+        Value right = genAddExp((AddExp) children.get(2));
+        Token op = ((TokenNode) children.get(1)).getToken();
+
+        boolean unsigned = left.getType().equals(IRTypes.I8);
+
+        ICmpPredicate predicate = switch (op.getType()) {
+            case LSS -> unsigned ? ICmpPredicate.ULT : ICmpPredicate.SLT;
+            case GRE -> unsigned ? ICmpPredicate.UGT : ICmpPredicate.SGT;
+            case LEQ -> unsigned ? ICmpPredicate.ULE : ICmpPredicate.SLE;
+            case GEQ -> unsigned ? ICmpPredicate.UGE : ICmpPredicate.SGE;
+            default -> throw new IllegalStateException();
+        };
+
+        Value res = builder.buildICmp(predicate, left, right);
+
+        return builder.buildCast(CastOp.ZEXT, res, IRTypes.I32);
+    }
+
     // HELPER //
     private int decodeChar(String content) {
         if (content.charAt(1) != '\\') {
@@ -824,5 +1195,22 @@ public class IRGenerator {
                     "Unbound function: " + symbol.getName()
             );
         };
+    }
+
+    private BasicBlock newBlock(String prefix) {
+        return builder.createBlock(prefix + "." + blockCounter++);
+    }
+
+    /**
+     * 将 value 转为 I1
+     */
+    private Value toI1(Value value) {
+        if (value.getType().equals(IRTypes.I1)) {
+            return value;
+        }
+
+        IntegerType type = (IntegerType) value.getType();
+
+        return builder.buildICmp(ICmpPredicate.NE, value, new ConstInt(type, 0));
     }
 }

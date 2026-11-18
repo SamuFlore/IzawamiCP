@@ -135,6 +135,9 @@ public class IRPrinter {
         else if (instr instanceof CastInstr cast) {
             printCastInstr(sb, cast);
         }
+        else if (instr instanceof UnreachableInstr) {
+            sb.append("unreachable");
+        }
         else {
             throw new UnsupportedOperationException(
                     "Unsupported instruction: "
