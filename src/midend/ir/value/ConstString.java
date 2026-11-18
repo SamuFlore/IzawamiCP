@@ -14,6 +14,10 @@ public class ConstString extends Const {
         this.bytes = bytes;
     }
 
+    public byte[] getBytes() {
+        return bytes;
+    }
+
     @Override
     public String toString() {
         StringBuilder sb = new StringBuilder("c\"");

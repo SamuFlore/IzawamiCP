@@ -2,6 +2,8 @@ package midend.ir.constant;
 
 import frontend.ast.Node;
 import frontend.ast.decl.BType;
+import frontend.ast.decl.ConstInitVal;
+import frontend.ast.decl.InitVal;
 import frontend.ast.exp.AddExp;
 import frontend.ast.exp.ConstExp;
 import frontend.ast.exp.Exp;
@@ -16,11 +18,16 @@ import frontend.lexer.Token;
 import frontend.lexer.TokenType;
 import frontend.semantic.SemanticModel;
 import frontend.semantic.Symbol;
-import frontend.semantic.SymbolType;
+import midend.ir.type.ArrayType;
+import midend.ir.type.IRType;
 import midend.ir.type.IRTypes;
 import midend.ir.type.IntegerType;
+import midend.ir.value.Const;
+import midend.ir.value.ConstArray;
 import midend.ir.value.ConstInt;
+import midend.ir.value.ConstString;
 
+import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -29,15 +36,101 @@ import java.util.Map;
  * 常量表达式计算器
  */
 public class ConstExprEvaluator {
-    private SemanticModel semanticModel;
-    private final Map<Symbol, ConstInt> constValues = new IdentityHashMap<>();
+    private final SemanticModel semanticModel;
+    private final Map<Symbol, Const> constValues = new IdentityHashMap<>();
 
     public ConstExprEvaluator(SemanticModel semanticModel) {
         this.semanticModel = semanticModel;
     }
 
-    public void bind(Symbol symbol, ConstInt value) {
+    public void bind(Symbol symbol, Const value) {
         constValues.put(symbol, value);
+    }
+
+    /**
+     * ConstInitVal → ConstExp | '{' [ ConstExp { ',' ConstExp } ] '}'
+     */
+    public Const evalConstInitVal(ConstInitVal initVal, IRType type) {
+        if (type instanceof IntegerType) {
+            ConstExp exp = (ConstExp) initVal.getChildren().get(0);
+            return evalConstExp(exp);
+        }
+
+        return evalArrayInitVal(initVal.getChildren(), (ArrayType) type);
+    }
+
+    public Const evalInitVal(InitVal initVal, IRType type) {
+        if (type instanceof IntegerType) {
+            Exp exp = (Exp) initVal.getChildren().get(0);
+            return evalExp(exp);
+        }
+
+        return evalArrayInitVal(initVal.getChildren(), (ArrayType) type);
+    }
+
+    private Const evalArrayInitVal(List<Node> children, ArrayType arrayType) {
+        // StringConst
+        for (Node child : children) {
+            if (child instanceof TokenNode tokenNode
+                    && tokenNode.getToken().getType() == TokenType.STRCON) {
+                return evalStringInitVal(tokenNode.getToken(), arrayType);
+            }
+        }
+
+        List<Const> elements = new ArrayList<>();
+
+        for (Node child : children) {
+            if (child instanceof ConstExp exp) {
+                elements.add(evalConstExp(exp));
+            }
+            else if (child instanceof Exp exp) {
+                elements.add(evalExp(exp));
+            }
+        }
+
+        IntegerType elemType = (IntegerType) arrayType.getElemType();
+
+        // 元素过多
+        if (elements.size() > arrayType.getLen()) {
+            throw new IllegalArgumentException("Too many array initializers");
+        }
+
+        // 补 0
+        while (elements.size() < arrayType.getLen()) {
+            elements.add(new ConstInt(elemType, 0));
+        }
+
+        return new ConstArray(arrayType, elements);
+    }
+
+    private Const evalStringInitVal(Token token, ArrayType arrayType) {
+        if (!arrayType.getElemType().equals(IRTypes.I8)) {
+            throw new IllegalArgumentException(
+                    "String initializer requires char array"
+            );
+        }
+
+        byte[] bytes = decodeString(token.getContent());
+        int len = Math.toIntExact(arrayType.getLen());
+
+        // 长度完全相等，可以直接使用 ConstString
+        if (len == bytes.length) {
+            return new ConstString(bytes);
+        }
+
+        // 长度不一致，需要截断或补零
+        List<Const> elements = new ArrayList<>();
+        int copyLen = Math.min(len, bytes.length);
+
+        for (int i = 0; i < copyLen; i++) {
+            elements.add(new ConstInt(IRTypes.I8, bytes[i] & 0xFF));
+        }
+
+        while (elements.size() < len) {
+            elements.add(new ConstInt(IRTypes.I8, 0));
+        }
+
+        return new ConstArray(arrayType, elements);
     }
 
     /**
@@ -50,7 +143,7 @@ public class ConstExprEvaluator {
     /**
      * Exp → AddExp
      */
-    private ConstInt evalExp(Exp exp) {
+    public ConstInt evalExp(Exp exp) {
         return evalAddExp((AddExp) exp.getChildren().get(0));
     }
 
@@ -163,19 +256,76 @@ public class ConstExprEvaluator {
         return new ConstInt(IRTypes.I8, decodeChar(token.getContent()));
     }
 
-    private ConstInt evalLVal(LVal lval) {
-        if (lval.getChildren().size() != 1) {
-            throw new UnsupportedOperationException();
-            // TODO: Const array
-        }
+    public ConstInt evalLVal(LVal lval) {
         Symbol symbol = semanticModel.getSymbol(lval);
+        Const value = constValues.get(symbol);
 
-        ConstInt value = constValues.get(symbol);
-        return value;
+        if (value == null) {
+            throw new IllegalStateException(
+                    "Constant value not found: " + symbol.getName()
+            );
+        }
+
+        // 寻找数组下标表达式
+        Exp indexExp = null;
+
+        for (Node child : lval.getChildren()) {
+            if (child instanceof Exp exp) {
+                indexExp = exp;
+                break;
+            }
+        }
+
+        // 普通标量常量
+        if (indexExp == null) {
+            if (value instanceof ConstInt intValue) {
+                return intValue;
+            }
+
+            throw new IllegalStateException(
+                    "Array used without index"
+            );
+        }
+
+        // 计算数组下标
+        ConstInt indexValue = evalExp(indexExp);
+        long index = indexValue.getValue();
+
+        if (index < 0) {
+            throw new IndexOutOfBoundsException("Negative array index");
+        }
+
+        // ConstArray
+        if (value instanceof ConstArray array) {
+            List<Const> elements = array.getElements();
+
+            if (index >= elements.size()) {
+                throw new IndexOutOfBoundsException();
+            }
+
+            return (ConstInt) elements.get((int) index);
+        }
+
+        // ConstString
+        if (value instanceof ConstString string) {
+            byte[] bytes = string.getBytes();
+
+            if (index >= bytes.length) {
+                throw new IndexOutOfBoundsException();
+            }
+
+            return new ConstInt(
+                    IRTypes.I8,
+                    bytes[(int) index] & 0xFF
+            );
+        }
+
+        throw new IllegalStateException(
+                "Invalid constant array value"
+        );
     }
 
     private ConstInt evalBinary(Token op, ConstInt left, ConstInt right) {
-        boolean isChar = left.getType().equals(IRTypes.I8);
         long a = left.getValue();
         long b = right.getValue();
 
@@ -217,6 +367,38 @@ public class ConstExprEvaluator {
             case '\'' -> '\'';
             default -> throw new IllegalStateException();
         };
+    }
+
+    private byte[] decodeString(String content) {
+        List<Byte> decoded = new ArrayList<>();
+
+        // 跳过首尾双引号
+        for (int i = 1; i < content.length() - 1; i++) {
+            char c = content.charAt(i);
+
+            if (c == '\\') {
+                if (i + 1 >= content.length() - 1) {
+                    throw new IllegalArgumentException("Invalid string escape");
+                }
+
+                c = switch (content.charAt(++i)) {
+                    case 'n' -> '\n';
+                    default -> throw new IllegalStateException(
+                            "Unsupported string escape"
+                    );
+                };
+            }
+
+            decoded.add((byte) c);
+        }
+
+        byte[] bytes = new byte[decoded.size()];
+
+        for (int i = 0; i < bytes.length; i++) {
+            bytes[i] = decoded.get(i);
+        }
+
+        return bytes;
     }
 
 }

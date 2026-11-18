@@ -133,7 +133,7 @@ public class IRGenerator {
     private void genAssignStmt(Stmt stmt) {
         List<Node> children = stmt.getChildren();
         LVal lval = (LVal) children.get(0);
-        Exp exp = (Exp) children.get(1);
+        Exp exp = (Exp) children.get(2);
         Value ptr = genLValAddr(lval);
         Value value = genExp(exp);
         builder.buildStore(value, ptr);
