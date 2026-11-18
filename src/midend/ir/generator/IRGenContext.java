@@ -8,8 +8,7 @@ import midend.ir.constant.ConstExprEvaluator;
 import midend.ir.module.IRModule;
 import midend.ir.runtime.RuntimeLib;
 
-import java.util.ArrayDeque;
-import java.util.Deque;
+
 
 public class IRGenContext {
     private SemanticModel semanticModel;

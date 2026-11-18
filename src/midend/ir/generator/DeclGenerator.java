@@ -25,7 +25,6 @@ import static midend.ir.generator.ASTUtils.findChild;
 import java.util.List;
 
 public class DeclGenerator {
-    private IRGenContext context;
     private ExprGenerator expr;
     private IRBuilder builder;
     private SemanticModel semanticModel;
@@ -35,7 +34,6 @@ public class DeclGenerator {
     private int staticCounter;
 
     public DeclGenerator(IRGenContext context, ExprGenerator expr) {
-        this.context = context;
         this.expr = expr;
         this.builder = context.getBuilder();
         this.semanticModel = context.getSemanticModel();

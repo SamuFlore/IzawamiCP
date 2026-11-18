@@ -28,7 +28,6 @@ import java.util.List;
 import static midend.ir.generator.ASTUtils.findChild;
 
 public class FuncGenerator {
-    private IRGenContext context;
     private StmtGenerator stmt;
     private IRBuilder builder;
     private SemanticModel semanticModel;
@@ -36,7 +35,6 @@ public class FuncGenerator {
     private IRModule module;
 
     public FuncGenerator(IRGenContext context, StmtGenerator stmt) {
-        this.context = context;
         this.stmt = stmt;
         this.builder = context.getBuilder();
         this.semanticModel = context.getSemanticModel();

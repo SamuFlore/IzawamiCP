@@ -15,21 +15,17 @@ public final class IRGenerator {
     private final FuncGenerator funcGenerator;
 
     public IRGenerator(SemanticModel semanticModel) {
-        context = new IRGenContext(semanticModel);
+        this.context = new IRGenContext(semanticModel);
 
-        ExprGenerator exprGenerator =
-                new ExprGenerator(context);
+        ExprGenerator exprGenerator = new ExprGenerator(context);
 
-        declGenerator =
-                new DeclGenerator(context, exprGenerator);
+        this.declGenerator = new DeclGenerator(context, exprGenerator);
 
-        StmtGenerator stmtGenerator =
-                new StmtGenerator(
-                        context, exprGenerator, declGenerator
-                );
+        PrintGenerator printGenerator = new PrintGenerator(context, exprGenerator);
 
-        funcGenerator =
-                new FuncGenerator(context, stmtGenerator);
+        StmtGenerator stmtGenerator = new StmtGenerator(context, exprGenerator, declGenerator, printGenerator);
+
+        funcGenerator = new FuncGenerator(context, stmtGenerator);
     }
 
     public IRModule generateIR(CompUnit root) {

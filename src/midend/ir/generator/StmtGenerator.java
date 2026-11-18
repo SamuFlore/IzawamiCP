@@ -29,6 +29,7 @@ import static midend.ir.generator.ASTUtils.findChild;
 
 public class StmtGenerator {
     private IRGenContext context;
+    private PrintGenerator print;
     private ExprGenerator expr;
     private DeclGenerator decl;
     private IRBuilder builder;
@@ -49,8 +50,9 @@ public class StmtGenerator {
         }
     }
 
-    public StmtGenerator(IRGenContext context, ExprGenerator expr, DeclGenerator decl) {
+    public StmtGenerator(IRGenContext context, ExprGenerator expr, DeclGenerator decl, PrintGenerator print) {
         this.context = context;
+        this.print = print;
         this.expr = expr;
         this.decl = decl;
         this.builder = context.getBuilder();
@@ -98,6 +100,7 @@ public class StmtGenerator {
             case BREAK -> genBreakStmt();
             case CONTINUE -> genContinueStmt();
             case SWITCH -> genSwitchStmt(stmt);
+            case PRINTF -> print.genPrintf(stmt);
             default -> throw new UnsupportedOperationException(
                     "Statement not supported yet: " + stmt.getStmtType()
             );
