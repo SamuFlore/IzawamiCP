@@ -5,9 +5,14 @@ import frontend.ast.Node;
 import frontend.ast.block.Block;
 import frontend.ast.block.BlockItem;
 import frontend.ast.decl.BType;
+import frontend.ast.decl.ConstDecl;
 import frontend.ast.decl.Decl;
+import frontend.ast.decl.InitVal;
+import frontend.ast.decl.VarDecl;
+import frontend.ast.decl.VarDef;
 import frontend.ast.exp.AddExp;
 import frontend.ast.exp.Exp;
+import frontend.ast.exp.LVal;
 import frontend.ast.exp.MulExp;
 import frontend.ast.exp.Number;
 import frontend.ast.exp.PrimaryExp;
@@ -18,6 +23,10 @@ import frontend.ast.stmt.Stmt;
 import frontend.ast.token.TokenNode;
 import frontend.lexer.Token;
 import frontend.lexer.TokenType;
+import frontend.semantic.SemanticModel;
+import frontend.semantic.Symbol;
+import midend.ir.binding.IRBinding;
+import midend.ir.binding.IRBindingTable;
 import midend.ir.builder.IRBuilder;
 import midend.ir.function.Function;
 import midend.ir.instruct.BinaryOp;
@@ -26,17 +35,29 @@ import midend.ir.instruct.ICmpPredicate;
 import midend.ir.module.IRModule;
 import midend.ir.runtime.RuntimeLib;
 import midend.ir.type.FunctionType;
+import midend.ir.type.IRType;
 import midend.ir.type.IRTypes;
 import midend.ir.type.IntegerType;
+import midend.ir.value.Const;
 import midend.ir.value.ConstInt;
 import midend.ir.value.Value;
 
 import java.util.List;
 
 public class IRGenerator {
-    private IRModule module = new IRModule();
-    private IRBuilder builder = new IRBuilder();
-    private RuntimeLib runtime = new RuntimeLib(module);
+    private SemanticModel semanticModel;
+    private IRBindingTable bindingTable;
+    private IRModule module;
+    private IRBuilder builder;
+    private RuntimeLib runtime;
+
+    public IRGenerator(SemanticModel semanticModel) {
+        this.semanticModel = semanticModel;
+        this.bindingTable = new IRBindingTable();
+        this.module = new IRModule();
+        this.builder = new IRBuilder();
+        this.runtime = new RuntimeLib(module);
+    }
 
     /**
      * @param root AST 根
@@ -99,10 +120,23 @@ public class IRGenerator {
         switch (stmt.getStmtType()) {
             case RETURN -> genReturn(stmt);
             case EXP -> genExpStmt(stmt);
+            case ASSIGN -> genAssignStmt(stmt);
             default -> throw new UnsupportedOperationException(
                     "Statement not supported yet: " + stmt.getStmtType()
             );
         }
+    }
+
+    /**
+     * LVal '=' Exp ';'
+     */
+    private void genAssignStmt(Stmt stmt) {
+        List<Node> children = stmt.getChildren();
+        LVal lval = (LVal) children.get(0);
+        Exp exp = (Exp) children.get(1);
+        Value ptr = genLValAddr(lval);
+        Value value = genExp(exp);
+        builder.buildStore(value, ptr);
     }
 
     private void genExpStmt(Stmt stmt) {
@@ -245,11 +279,15 @@ public class IRGenerator {
             return genNumber(number);
         }
 
+        if (first instanceof LVal lval) {
+            return genLVal(lval);
+        }
+
         if (children.size() == 3) {
             return genExp((Exp) children.get(1));
         }
 
-        // TODO: LVal
+
         throw new UnsupportedOperationException();
     }
 
@@ -264,6 +302,81 @@ public class IRGenerator {
         }
 
         return new ConstInt(IRTypes.I8, decodeChar(token.getContent()));
+    }
+
+    /**
+     * Decl → ConstDecl | VarDecl
+     */
+    private void genDecl(Decl decl) {
+        Node child = decl.getChildren().get(0);
+        if (child instanceof VarDecl varDecl) {
+            genVarDecl(varDecl);
+        }
+        else if (child instanceof ConstDecl constDecl) {
+            genConstDecl(constDecl);
+        }
+    }
+
+    /**
+     * VarDecl → [ 'static' ] BType VarDef { ',' VarDef } ';'
+     */
+    private void genVarDecl(VarDecl varDecl) {
+        for (Node child : varDecl.getChildren()) {
+            if (child instanceof VarDef varDef) { // 类型已保存在 Symbol 中
+                genVarDef(varDef);
+            }
+        }
+    }
+
+
+    private void genVarDef(VarDef varDef) {
+        Symbol symbol = semanticModel.getSymbol(varDef);
+        if (symbol.isStatic()) {
+            throw new UnsupportedOperationException(
+                    "Static variable not supported yet"
+            );
+            // TODO: static var
+        }
+        IRType type = switch (symbol.getValType()) {
+            case INT -> IRTypes.I32;
+            case CHAR -> IRTypes.I8;
+            default -> throw new UnsupportedOperationException("Variable type invalid");
+        };
+
+        Value ptr = builder.buildAlloca(type); // alloca
+        IRBinding myBind = new IRBinding.VariableBinding(ptr, IRBinding.StorageKind.LOCAL);
+        bindingTable.bind(symbol, myBind);
+
+        for (Node child : varDef.getChildren()) {
+            if (child instanceof InitVal initVal) {
+                Exp exp = (Exp) initVal.getChildren().get(0);
+                Value value = genExp(exp);
+                builder.buildStore(value, ptr);
+            }
+        }
+    }
+
+    private Value genLValAddr(LVal lval) {
+        if (lval.getChildren().size() != 1) {
+            throw new UnsupportedOperationException(
+                    "Array access not supported yet"
+            );
+        }
+
+        Symbol symbol = semanticModel.getSymbol(lval);
+        return bindingTable.getVariable(symbol).pointer();
+    }
+
+    private Value genLVal(LVal lVal) {
+        Value ptr = genLValAddr(lVal);
+        return builder.buildLoad(ptr);
+    }
+
+    private void genConstDecl(ConstDecl constDecl) {
+        throw new UnsupportedOperationException(
+                "ConstDecl not supported yet"
+        );
+        // TODO
     }
 
 
@@ -284,7 +397,4 @@ public class IRGenerator {
         };
     }
 
-    private void genDecl(Decl decl) {
-
-    }
 }

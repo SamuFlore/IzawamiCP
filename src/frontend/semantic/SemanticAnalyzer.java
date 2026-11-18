@@ -46,6 +46,8 @@ public class SemanticAnalyzer {
     private SymbolManager symbolManager;
     private ErrorHandler errorHandler;
     private ExpTypeResolver expTypeResolver;
+    private SemanticModel semanticModel;
+    private record ParameterBinding(FuncFParam node, Symbol symbol) {}
     private ValueType curReturnType = null;
     private int loopDepth = 0;
     private int switchDepth = 0;
@@ -111,8 +113,19 @@ public class SemanticAnalyzer {
         return symbolManager;
     }
 
+    public SemanticModel getSemanticModel() {
+        return semanticModel;
+    }
+
     // 语义分析入口
     public void analyze(CompUnit root) {
+        symbolManager = new SymbolManager();
+        expTypeResolver = new ExpTypeResolver(symbolManager, BUILTIN_FUNCS);
+        semanticModel = new SemanticModel();
+
+        curReturnType = null;
+        loopDepth = 0;
+        switchDepth = 0;
         visit(root);
     }
 
@@ -162,8 +175,11 @@ public class SemanticAnalyzer {
     }
 
     // b error
-    private void addSymbol(Symbol symbol) {
-        if (!symbolManager.addSymbol(symbol)) {
+    private void addSymbol(Symbol symbol, Node node) {
+        if (symbolManager.addSymbol(symbol)) {
+            semanticModel.bindSymbol(node, symbol);
+        }
+        else {
             errorHandler.addError(
                     symbol.getLine(),
                     ErrorType.REDEFINED_IDENT
@@ -179,7 +195,8 @@ public class SemanticAnalyzer {
                 boolean isArray = hasToken(def, TokenType.LBRACK);
                 ValueType type = getValueType(bType, isArray);
 
-                addSymbol(Symbol.constSym(ident.getContent(), type, ident.getLine()));
+                Symbol symbol = Symbol.constSym(ident.getContent(), type, ident.getLine());
+                addSymbol(symbol, def);
                 checkArrayLength(def);
                 visit(def);
             }
@@ -196,7 +213,8 @@ public class SemanticAnalyzer {
                 boolean isArray = hasToken(def, TokenType.LBRACK);
                 ValueType type = getValueType(bType, isArray);
 
-                addSymbol(Symbol.varSym(ident.getContent(), type, isStatic, ident.getLine()));
+                Symbol symbol = Symbol.varSym(ident.getContent(), type, isStatic, ident.getLine());
+                addSymbol(symbol, def);
                 checkArrayLength(def);
                 visit(def);
             }
@@ -209,24 +227,25 @@ public class SemanticAnalyzer {
         ValueType retType = getRetType(funcType); // 返回值类型
 
         // 形参
-        List<Symbol> parameters = new ArrayList<>();
+        List<ParameterBinding> parameters = new ArrayList<>();
         FuncFParams paramsNode = findChild(func, FuncFParams.class);
 
         if (paramsNode != null) {
             for (Node child : paramsNode.getChildren()) {
                 if (child instanceof FuncFParam param) {
-                    parameters.add(createParam(param));
+                    parameters.add(new ParameterBinding(param, createParam(param)));
                 }
             }
         }
 
         List<ValueType> paramTypes = new ArrayList<>();
-        for (Symbol param : parameters) {
-            paramTypes.add(param.getValType());
+        for (ParameterBinding parameter : parameters) {
+            paramTypes.add(parameter.symbol().getValType());
         }
 
         // 函数名在全局作用域
-        addSymbol(Symbol.funcSym(ident.getContent(), retType, paramTypes, ident.getLine()));
+        Symbol symbol = Symbol.funcSym(ident.getContent(), retType, paramTypes, ident.getLine());
+        addSymbol(symbol, func);
 
         Block body = findChild(func, Block.class);
         ValueType oldReturnType = curReturnType;
@@ -256,10 +275,11 @@ public class SemanticAnalyzer {
     }
 
     // 形参属于 Block 作用域
-    private void visitBlock(Block block, List<Symbol> parameters) {
+    private void visitBlock(Block block, List<ParameterBinding> parameters) {
         symbolManager.enterScope();
-        for (Symbol param : parameters) {
-            addSymbol(param);
+
+        for (ParameterBinding parameter : parameters) {
+            addSymbol(parameter.symbol(), parameter.node());
         }
 
         for (Node child : block.getChildren()) {
@@ -272,6 +292,9 @@ public class SemanticAnalyzer {
     private void visitLVal(LVal lval) {
         Token ident = findToken(lval, TokenType.IDENFR);
         Symbol symbol = symbolManager.findAll(ident.getContent());
+        if (symbol != null) {
+            semanticModel.bindSymbol(lval, symbol);
+        }
         if (symbol == null) {
             // c error
             errorHandler.addError(
@@ -324,6 +347,9 @@ public class SemanticAnalyzer {
 
             if (symbol == null) {
                 symbol = BUILTIN_FUNCS.get(funcName);
+            }
+            if (symbol != null) {
+                semanticModel.bindSymbol(unaryExp, symbol);
             }
 
             if (symbol == null) {

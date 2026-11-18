@@ -50,7 +50,16 @@ public class IRBuilder {
 
     public Value buildAlloca(IRType type) {
         AllocaInstr instr = new AllocaInstr(type, nextTmpName());
-        emit(instr);
+
+        BasicBlock entry = curFunc.getBasicBlocks().get(0);
+
+        int index = 0;
+        while (index < entry.getInstructions().size()
+                && entry.getInstructions().get(index) instanceof AllocaInstr) {
+            index++;
+        }
+
+        entry.insertInstr(index, instr);
         return instr;
     }
 

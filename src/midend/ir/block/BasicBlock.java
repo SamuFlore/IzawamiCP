@@ -27,6 +27,10 @@ public class BasicBlock extends Value {
         instructions.add(instr);
     }
 
+    public void insertInstr(int index, Instruction instr) {
+        instructions.add(index, instr);
+    }
+
     public List<Instruction> getInstructions() {
         return instructions;
     }
