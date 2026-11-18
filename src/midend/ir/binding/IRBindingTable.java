@@ -16,7 +16,7 @@ public final class IRBindingTable {
             new IdentityHashMap<>();
 
     /**
-     * 建立映射
+     * 建立符号表符号到 IR 变量的映射
      */
     public void bind(Symbol symbol, IRBinding binding) {
         IRBinding old = bindings.get(symbol);

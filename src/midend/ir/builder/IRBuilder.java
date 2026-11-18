@@ -23,6 +23,10 @@ public class IRBuilder {
         this.curBlock = null;
     }
 
+    public BasicBlock getCurBlock() {
+        return curBlock;
+    }
+
     /**
      * 创建基本块
      */

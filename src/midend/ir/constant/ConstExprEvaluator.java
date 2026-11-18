@@ -43,6 +43,9 @@ public class ConstExprEvaluator {
         this.semanticModel = semanticModel;
     }
 
+    /**
+     * 建立符号到常数值的映射
+     */
     public void bind(Symbol symbol, Const value) {
         constValues.put(symbol, value);
     }
