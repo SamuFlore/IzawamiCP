@@ -12,8 +12,7 @@ import java.util.Objects;
  */
 public final class IRBindingTable {
 
-    private final Map<Symbol, IRBinding> bindings =
-            new IdentityHashMap<>();
+    private final Map<Symbol, IRBinding> bindings = new IdentityHashMap<>();
 
     /**
      * 建立符号表符号到 IR 变量的映射

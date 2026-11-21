@@ -17,7 +17,6 @@ public interface IRBinding {
          * 变量绑定，pointer 表示变量在 IR 中对应的地址
          */
         public VariableBinding {
-
             if (!(pointer.getType() instanceof PointerType)) {
                 throw new IllegalArgumentException(
                         "Variable binding must contain a pointer"
