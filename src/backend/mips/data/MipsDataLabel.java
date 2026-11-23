@@ -3,7 +3,7 @@ package backend.mips.data;
 /**
  * 数据段标签
  */
-public class MipsDataLabel {
+public class MipsDataLabel implements MipsDataItem {
     private String name;
 
     /**

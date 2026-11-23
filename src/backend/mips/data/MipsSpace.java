@@ -3,7 +3,7 @@ package backend.mips.data;
 /**
  * .space [n]，申请 n 个字节未初始化的空间
  */
-public class MipsSpace {
+public class MipsSpace implements MipsDataItem {
     private int size;
 
     /**
