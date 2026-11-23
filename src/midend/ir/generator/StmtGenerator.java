@@ -137,7 +137,7 @@ public class StmtGenerator {
         int defaultIndex = -1;
 
         for (int i = 0; i < cases.size(); i++) {
-            frontend.ast.exp.Number number = findChild(cases.get(i), frontend.ast.exp.Number.class);
+            Number number = findChild(cases.get(i), Number.class);
 
             if (number == null) { // default
                 defaultIndex = i;
@@ -154,7 +154,7 @@ public class StmtGenerator {
         for (int j = 0; j < caseIndices.size(); j++) {
             int caseIndex = caseIndices.get(j);
 
-            frontend.ast.exp.Number number = findChild(cases.get(caseIndex), Number.class);
+            Number number = findChild(cases.get(caseIndex), Number.class);
 
             Value caseValue = expr.genNumber(number);
 
