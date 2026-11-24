@@ -1,10 +1,18 @@
 package backend.mips.lower;
 
 import backend.mips.instr.MipsOpcode;
+import backend.mips.layout.TypeLayout;
 import backend.mips.operand.MipsImm;
 import backend.mips.operand.MipsReg;
 import backend.mips.value.ValueAccess;
 import midend.ir.instruct.*;
+import midend.ir.type.ArrayType;
+import midend.ir.type.IRType;
+import midend.ir.type.IRTypes;
+import midend.ir.type.PointerType;
+import midend.ir.value.Value;
+
+import java.util.List;
 
 import static backend.mips.instr.MipsOpcode.*;
 import static backend.mips.operand.MipsReg.*;
@@ -16,10 +24,12 @@ import static backend.mips.operand.MipsReg.*;
 public class MipsInstructionGenerator {
     private MipsEmitter emitter;
     private ValueAccess values;
+    private TypeLayout typeLayout;
 
     public MipsInstructionGenerator(MipsEmitter emitter, ValueAccess values) {
         this.emitter = emitter;
         this.values = values;
+        this.typeLayout = new TypeLayout();
     }
 
     /**
@@ -38,6 +48,15 @@ public class MipsInstructionGenerator {
         }
         else if (instr instanceof CastInstr cast) {
             genCast(cast);
+        }
+        else if (instr instanceof LoadInstr load) {
+            genLoad(load);
+        }
+        else if (instr instanceof StoreInstr store) {
+            genStore(store);
+        }
+        else if (instr instanceof GEPInstr gep) {
+            genGEP(gep);
         }
         else {
             throw new UnsupportedOperationException("Unsupported instruction" + instr.getOpcode());
@@ -113,6 +132,62 @@ public class MipsInstructionGenerator {
 
     private void genCast(CastInstr instr) {
         values.loadValue(instr.getOperand(), T0);
+        values.storeValue(instr, T0);
+    }
+
+    private void genLoad(LoadInstr instr) {
+        values.loadValue(instr.getPointer(), T0); // addr
+        IRType type = instr.getType();
+        MipsOpcode opcode = null;
+
+        if (type.equals(IRTypes.I1) || type.equals(IRTypes.I8)) {
+            opcode = LBU; // boolean or char
+        }
+        else if (type.equals(IRTypes.I32) || type instanceof PointerType){
+            opcode = LW;
+        }
+
+        emitter.emitLoad(opcode, T1, T0, 0);
+        values.storeValue(instr, T1);
+    }
+
+    private void genStore(StoreInstr instr) {
+        values.loadValue(instr.getValue(), T0); // value
+        values.loadValue(instr.getPointer(), T1); // addr
+
+        IRType type = instr.getValue().getType();
+        MipsOpcode opcode = null;
+
+        if (type.equals(IRTypes.I1) || type.equals(IRTypes.I8)) {
+            opcode = SB;
+        }
+        else if (type.equals(IRTypes.I32) || type instanceof PointerType) {
+            opcode = SW;
+        }
+
+        emitter.emitStore(opcode, T0, T1, 0);
+    }
+
+    private void genGEP(GEPInstr instr) {
+        values.loadValue(instr.getPointer(), T0);
+
+        IRType type = instr.getSourceType();
+        List<Value> indices = instr.getIndices();
+
+        for (int i = 0; i < indices.size(); i++) {
+            values.loadValue(indices.get(i), T1); // T1: 当前索引
+            long stride = typeLayout.sizeof(type); // 索引增加 1，地址需要移动的大小
+            if (stride != 1) {
+                emitter.emit(LI, T2, new MipsImm((int) stride));
+                emitter.emit(MUL, T1, T1, T2);
+            }
+            emitter.emit(ADDU, T0, T0, T1);
+
+            if (i + 1 < indices.size()) { // 进入数组元素类型
+                type = ((ArrayType) type).getElemType();
+            }
+        }
+
         values.storeValue(instr, T0);
     }
 
