@@ -1,6 +1,7 @@
 *.iml
 *.zip
 *.jar
+!mars-2026-BUAA.jar
 out/
 .idea/
 .DS_Store
