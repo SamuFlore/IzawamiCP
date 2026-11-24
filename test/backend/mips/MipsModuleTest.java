@@ -2,7 +2,7 @@
 package backend.mips;
 
 import backend.mips.data.*;
-import backend.mips.instr.*;
+import backend.mips.instruction.*;
 import backend.mips.operand.*;
 import org.junit.Test;
 

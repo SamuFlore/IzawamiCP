@@ -1,14 +1,14 @@
 package backend.mips.value;
 
-import backend.mips.instr.MipsOpcode;
-import backend.mips.lower.MipsEmitter;
-import backend.mips.lower.MipsLabelGenerator;
+import backend.mips.generator.MipsEmitter;
+import backend.mips.generator.MipsLabelGenerator;
+import backend.mips.instruction.MipsOpcode;
+import backend.mips.layout.FrameLayout;
 import backend.mips.operand.MipsImm;
 import backend.mips.operand.MipsLabelOp;
 import backend.mips.operand.MipsReg;
-import backend.mips.stackframe.FrameLayout;
-import midend.ir.global.GlobalVar;
-import midend.ir.instruct.AllocaInstr;
+import midend.ir.GlobalVar;
+import midend.ir.instruction.AllocaInstr;
 import midend.ir.type.IRTypes;
 import midend.ir.value.ConstInt;
 import midend.ir.value.Value;

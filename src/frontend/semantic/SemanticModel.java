@@ -1,6 +1,7 @@
 package frontend.semantic;
 
 import frontend.ast.Node;
+import frontend.semantic.symbol.Symbol;
 
 import java.util.IdentityHashMap;
 import java.util.Map;

@@ -1,5 +1,5 @@
+import backend.mips.MipsGenerator;
 import backend.mips.MipsModule;
-import backend.mips.lower.MipsGenerator;
 import backend.mips.printer.MipsPrinter;
 import frontend.ast.CompUnit;
 import frontend.error.ErrorHandler;
@@ -8,11 +8,11 @@ import frontend.lexer.Token;
 import frontend.parser.Parser;
 import frontend.parser.ParserOutput;
 import frontend.semantic.SemanticAnalyzer;
-import frontend.semantic.SymbolOutput;
+import frontend.semantic.symbol.SymbolOutput;
 import io.FileIO;
-import midend.ir.generator.IRGenerator;
-import midend.ir.module.IRModule;
-import midend.ir.printer.IRPrinter;
+import midend.generator.IRGenerator;
+import midend.ir.IRModule;
+import midend.printer.IRPrinter;
 
 import java.io.IOException;
 import java.util.List;

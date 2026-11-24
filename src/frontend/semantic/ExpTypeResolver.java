@@ -14,6 +14,9 @@ import frontend.ast.exp.UnaryOp;
 import frontend.ast.token.TokenNode;
 import frontend.lexer.Token;
 import frontend.lexer.TokenType;
+import frontend.semantic.symbol.Symbol;
+import frontend.semantic.symbol.SymbolManager;
+import frontend.semantic.symbol.SymbolType;
 
 import java.util.ArrayList;
 import java.util.List;

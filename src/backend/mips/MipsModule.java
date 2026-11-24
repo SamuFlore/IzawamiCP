@@ -1,7 +1,7 @@
 package backend.mips;
 
 import backend.mips.data.MipsDataItem;
-import backend.mips.instr.MipsTextItem;
+import backend.mips.instruction.MipsTextItem;
 
 import java.util.ArrayList;
 import java.util.List;

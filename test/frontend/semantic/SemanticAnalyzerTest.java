@@ -5,6 +5,8 @@ import frontend.error.ErrorHandler;
 import frontend.lexer.Lexer;
 import frontend.lexer.Token;
 import frontend.parser.Parser;
+import frontend.semantic.symbol.SymbolManager;
+import frontend.semantic.symbol.SymbolTable;
 
 import org.junit.Test;
 

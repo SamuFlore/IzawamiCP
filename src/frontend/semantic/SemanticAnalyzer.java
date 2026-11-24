@@ -35,6 +35,9 @@ import frontend.error.ErrorHandler;
 import frontend.error.ErrorType;
 import frontend.lexer.Token;
 import frontend.lexer.TokenType;
+import frontend.semantic.symbol.Symbol;
+import frontend.semantic.symbol.SymbolManager;
+import frontend.semantic.symbol.SymbolType;
 
 import java.util.ArrayList;
 import java.util.HashSet;

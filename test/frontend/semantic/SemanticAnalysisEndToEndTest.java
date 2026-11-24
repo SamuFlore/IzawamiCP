@@ -5,6 +5,7 @@ import frontend.error.ErrorHandler;
 import frontend.lexer.Lexer;
 import frontend.lexer.Token;
 import frontend.parser.Parser;
+import frontend.semantic.symbol.SymbolOutput;
 import org.junit.Test;
 
 import java.util.List;
