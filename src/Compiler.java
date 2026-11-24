@@ -1,3 +1,6 @@
+import backend.mips.MipsModule;
+import backend.mips.lower.MipsGenerator;
+import backend.mips.printer.MipsPrinter;
 import frontend.ast.CompUnit;
 import frontend.error.ErrorHandler;
 import frontend.lexer.Lexer;
@@ -37,16 +40,24 @@ public class Compiler {
                     "error.txt",
                     errorHandler.sortErrors()
             );
+            return;
         }
 
         // LLVM IR 生成
-        IRGenerator generator = new IRGenerator(semanticAnalyzer.getSemanticModel());
-        IRModule module = generator.generateIR(root);
+        IRGenerator irGenerator = new IRGenerator(semanticAnalyzer.getSemanticModel());
+        IRModule irModule = irGenerator.generateIR(root);
 
-        IRPrinter printer = new IRPrinter();
-        String ir = printer.print(module);
+        IRPrinter irPrinter = new IRPrinter();
+        String ir = irPrinter.print(irModule);
 
-        FileIO.writeFile("llvm_ir.txt", ir);
+        // MIPS 生成
+        MipsGenerator mipsGenerator = new MipsGenerator();
+        MipsModule mipsModule = mipsGenerator.generate(irModule);
+
+        MipsPrinter mipsPrinter = new MipsPrinter();
+        String mips = mipsPrinter.print(mipsModule);
+
+        FileIO.writeFile("mips.txt", mips);
 
     }
 }

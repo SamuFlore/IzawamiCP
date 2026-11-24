@@ -1,5 +1,7 @@
 package backend.mips.stackframe;
 
+import backend.mips.operand.MipsReg;
+
 public final class MipsCallingConvention {
     /**
      * word 大小 4 字节
@@ -13,6 +15,23 @@ public final class MipsCallingConvention {
      * 栈空间大小是 8 字节的整数倍
      */
     public static final int STACK_ALIGNMENT = 8;
+
+    /**
+     * 传参寄存器
+     */
+    private static final MipsReg[] ARG_REGS = {
+            MipsReg.A0,
+            MipsReg.A1,
+            MipsReg.A2,
+            MipsReg.A3
+    };
+
+    /**
+     * 获取第 index 个参数对应的传参寄存器
+     */
+    public static MipsReg argRegister(int index) {
+        return ARG_REGS[index];
+    }
 
     /**
      * @param argCnt 参数数量

@@ -2,6 +2,7 @@ package backend.mips.value;
 
 import backend.mips.instr.MipsOpcode;
 import backend.mips.lower.MipsEmitter;
+import backend.mips.lower.MipsLabelGenerator;
 import backend.mips.operand.MipsImm;
 import backend.mips.operand.MipsLabelOp;
 import backend.mips.operand.MipsReg;
@@ -33,7 +34,7 @@ public class StackValueAccess implements ValueAccess {
         }
         else if (value instanceof GlobalVar global) {
             // la dst, label
-            emitter.emit(MipsOpcode.LA, dst, new MipsLabelOp(global.getName()));
+            emitter.emit(MipsOpcode.LA, dst, new MipsLabelOp(MipsLabelGenerator.genGlobalLabel(global)));
         }
         else {
             // 普通 IR value

@@ -1,62 +1,55 @@
-int classify(char ch) {
-    if (ch >= 'A' && ch <= 'Z') {
+
+int g = 10;
+int arr[4] = {1, 2, 3, 4};
+int zeros[5];
+char message[6] = "Hello";
+
+int sum6(int a, int b, int c, int d, int e, int f) {
+    return a + b + c + d + e + f;
+}
+
+int factorial(int n) {
+    if (n <= 1) {
         return 1;
     }
-    if (ch >= 'a' && ch <= 'z') {
-        return 2;
-    }
-    if (ch >= '0' && ch <= '9') {
-        return 3;
-    }
-    return 4;
+    return n * factorial(n - 1);
 }
-char toUpper(char ch) {
-    int value;
-    if (ch >= 'a' && ch <= 'z') {
-        value = (int)ch - (int)'a' + (int)'A';
-        return (char)value;
-    }
-    return ch;
-}
-int main() {
-    char input[13];
-    char normalized[13];
-    int count[5] = {0, 0, 0, 0, 0};
+
+int sumArray(int a[], int len) {
     int i = 0;
-    int kind;
-    int score = 0;
-    while (i < 12) {
-        input[i] = (char)get_char();
-        normalized[i] = toUpper(input[i]);
-        kind = classify(input[i]);
-        count[kind] = count[kind] + 1;
-        switch (kind) {
-        case 1:
-            score = score + 4;
-            break;
-        case 2:
-            score = score + 3;
-            break;
-        case 3:
-            score = score + 2;
-            break;
-        default:
-            score = score + 1;
-        }
+    int sum = 0;
+
+    while (i < len) {
+        sum = sum + a[i];
         i = i + 1;
     }
-    input[12] = '\0';
-    normalized[12] = '\0';
-    printf("raw=%s\n", input);
-    printf("upper=%s\n", normalized);
-    printf("U=%d L=%d D=%d O=%d\n", count[1], count[2], count[3], count[4]);
-    printf("score=%d\n", score);
-    i = 11;
-    printf("reverse=");
-    while (i >= 0) {
-        printf("%c", normalized[i]);
-        i = i - 1;
-    }
-    printf("\n");
+
+    return sum;
+}
+
+int counter() {
+    static int cnt = 0;
+    cnt = cnt + 1;
+    return cnt;
+}
+
+int main() {
+    int n = get_int();
+    char c = (char) 300;
+    int first = counter();
+    int second = counter();
+
+    printf("global=%d\n", g);
+    printf("sum6=%d\n", sum6(1, 2, 3, 4, 5, 6));
+    printf("factorial=%d\n", factorial(n));
+    printf("array=%d\n", sumArray(arr, 4));
+    printf("zero=%d\n", zeros[3]);
+    printf("string=%s\n", message);
+    printf("cast=%d\n", (int)c);
+    printf("static=%d %d\n", first, second);
+
+    arr[2] = 100;
+    printf("modified=%d\n", arr[2]);
+
     return 0;
 }
