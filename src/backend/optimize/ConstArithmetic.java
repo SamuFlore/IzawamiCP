@@ -31,14 +31,14 @@ public class ConstArithmetic {
      */
     public boolean tryOptimize(BinaryInstr instr) {
         if (!instr.getType().equals(IRTypes.I32)) {
-            return false; // 非 int 的不能优化
+            return false;
         }
 
-        if (instr.getOp() == BinaryOp.MUL) {
-            return tryMult(instr);
-        }
-
-        return false;
+        return switch (instr.getOp()) {
+            case MUL -> tryMult(instr);
+            case SDIV, SREM, UDIV, UREM -> tryDivRem(instr);
+            default -> false;
+        };
     }
 
     // HELPER //
@@ -112,11 +112,122 @@ public class ConstArithmetic {
         values.storeValue(instr, T2);
         return true;
 
-
     }
+
+
+    private boolean tryDivRem(BinaryInstr instr) {
+        // 除数必须为常量
+        if (!(instr.getOperand2() instanceof ConstInt constant)) {
+            return false;
+        }
+
+        int divisor = (int) constant.getValue();
+
+        // 不处理除以零
+        if (divisor == 0) {
+            return false;
+        }
+
+        boolean signed = instr.getOp() == BinaryOp.SDIV
+                        || instr.getOp() == BinaryOp.SREM;
+
+        boolean remainder = instr.getOp() == BinaryOp.SREM
+                        || instr.getOp() == BinaryOp.UREM;
+
+        long magnitude = signed ? Math.abs((long) divisor)
+                : Integer.toUnsignedLong(divisor);
+
+        // 此处只处理二次幂
+        if (!isPowerOfTwo(magnitude)) {
+            return false;
+        }
+
+        int shift = Long.numberOfTrailingZeros(magnitude);
+
+        // 除数为 1 或有符号的 -1
+        if (shift == 0) {
+            if (remainder) {
+                values.storeValue(instr, ZERO);
+            }
+            else {
+                values.loadValue(instr.getOperand1(), T0);
+
+                if (signed && divisor < 0) {
+                    emitter.emit(SUBU, T2, ZERO, T0);
+                    values.storeValue(instr, T2);
+                }
+                else {
+                    values.storeValue(instr, T0);
+                }
+            }
+
+            return true;
+        }
+        values.loadValue(instr.getOperand1(), T0);
+
+        if (signed) {
+            genSignedPowerOfTwoDiv(shift, divisor, remainder);
+        }
+        else {
+            genUnsignedPowerOfTwoDiv(shift, remainder);
+        }
+
+        values.storeValue(instr, T2);
+        return true;
+    }
+
 
     private boolean isPowerOfTwo(long value) {
         return value > 0 && (value & (value - 1)) == 0;
     }
+
+
+    /**
+     * 有符号除法和取余
+     */
+    private void genSignedPowerOfTwoDiv(int shift, int divisor, boolean remainder) {
+        // 先有符号扩展
+        emitter.emit(SRA, T1, T0, new MipsImm(31));
+
+        // 右移 32 - shift 得到 bias
+        emitter.emit(SRL, T1, T1, new MipsImm(32 - shift));
+
+        // x + bias
+        emitter.emit(ADDU, T2, T0, T1);
+
+        // q = (x + bias) >> shift
+        emitter.emit(SRA, T2, T2, new MipsImm(shift));
+
+        if (remainder) {
+            // r = x - q * |divisor|
+            emitter.emit(SLL, T1, T2, new MipsImm(shift));
+            emitter.emit(SUBU, T2, T0, T1);
+        }
+        else if (divisor < 0) {
+            // 除以负数时，商需要取反
+            emitter.emit(SUBU, T2, ZERO, T2);
+        }
+    }
+
+    /**
+     * 无符号除法和取余
+     */
+    private void genUnsignedPowerOfTwoDiv(int shift, boolean remainder) {
+        if (!remainder) {
+            // 无符号除法直接逻辑右移
+            emitter.emit(SRL, T2, T0, new MipsImm(shift));
+        }
+        else if (shift <= 16) {
+            // 立即数可以由 andi 表示
+            int mask = (1 << shift) - 1;
+            emitter.emit(ANDI, T2, T0, new MipsImm(mask));
+        }
+        else {
+            // 保留最低 shift 位
+            emitter.emit(SLL, T2, T0, new MipsImm(32 - shift));
+            emitter.emit(SRL, T2, T2, new MipsImm(32 - shift));
+        }
+    }
+
 
 }
