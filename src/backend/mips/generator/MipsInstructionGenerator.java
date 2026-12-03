@@ -5,6 +5,7 @@ import backend.mips.layout.TypeLayout;
 import backend.mips.operand.MipsImm;
 import backend.mips.operand.MipsReg;
 import backend.mips.value.ValueAccess;
+import backend.optimize.ConstArithmetic;
 import config.CPConfig;
 import midend.ir.instruction.*;
 import midend.ir.type.ArrayType;
@@ -27,11 +28,13 @@ public class MipsInstructionGenerator {
     private MipsEmitter emitter;
     private ValueAccess values;
     private TypeLayout typeLayout;
+    private ConstArithmetic constArithmetic;
 
     public MipsInstructionGenerator(MipsEmitter emitter, ValueAccess values) {
         this.emitter = emitter;
         this.values = values;
         this.typeLayout = new TypeLayout();
+        this.constArithmetic = new ConstArithmetic(emitter, values);
     }
 
     /**
@@ -67,6 +70,9 @@ public class MipsInstructionGenerator {
 
 
     private void genBinary(BinaryInstr instr) {
+        if (CPConfig.ENABLE_MIPS_GEN_OPTIM && constArithmetic.tryOptimize(instr)) {
+            return; // 能优化则直接结束
+        }
         values.loadValue(instr.getOperand1(), T0);
         values.loadValue(instr.getOperand2(), T1);
         switch (instr.getOp()) {
