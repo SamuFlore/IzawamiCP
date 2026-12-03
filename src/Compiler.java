@@ -1,6 +1,9 @@
 import backend.mips.MipsGenerator;
 import backend.mips.MipsModule;
+import backend.mips.operand.MipsOperand;
 import backend.mips.printer.MipsPrinter;
+import backend.optimize.MipsOptimizer;
+import config.CPConfig;
 import frontend.ast.CompUnit;
 import frontend.error.ErrorHandler;
 import frontend.lexer.Lexer;
@@ -12,6 +15,7 @@ import frontend.semantic.symbol.SymbolOutput;
 import io.FileIO;
 import midend.generator.IRGenerator;
 import midend.ir.IRModule;
+import midend.optimize.IROptimizer;
 import midend.printer.IRPrinter;
 
 import java.io.IOException;
@@ -46,14 +50,32 @@ public class Compiler {
         // LLVM IR 生成
         IRGenerator irGenerator = new IRGenerator(semanticAnalyzer.getSemanticModel());
         IRModule irModule = irGenerator.generateIR(root);
-
         IRPrinter irPrinter = new IRPrinter();
-        String ir = irPrinter.print(irModule);
+
+        // 优化前中间代码
+        if (CPConfig.OUTPUT_IR) {
+            FileIO.writeFile("llvm_ir_before.txt", irPrinter.print(irModule));
+        }
+        // 中间代码优化
+        if (CPConfig.ENABLE_IR_OPTIM) {
+            IROptimizer irOptimizer = new IROptimizer();
+            irOptimizer.run(irModule);
+        }
+        // 优化后中间代码
+        if (CPConfig.OUTPUT_IR) {
+            FileIO.writeFile("llvm_ir_after.txt", irPrinter.print(irModule));
+        }
 
         // MIPS 生成
         MipsGenerator mipsGenerator = new MipsGenerator();
         MipsModule mipsModule = mipsGenerator.generate(irModule);
 
+        // MIPS 代码优化
+        if (CPConfig.ENABLE_MIPS_OPTIM) {
+            MipsOptimizer mipsOptimizer = new MipsOptimizer();
+            mipsOptimizer.run(mipsModule);
+        }
+        // MIPS 输出
         MipsPrinter mipsPrinter = new MipsPrinter();
         String mips = mipsPrinter.print(mipsModule);
 
