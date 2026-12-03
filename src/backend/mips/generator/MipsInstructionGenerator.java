@@ -5,11 +5,13 @@ import backend.mips.layout.TypeLayout;
 import backend.mips.operand.MipsImm;
 import backend.mips.operand.MipsReg;
 import backend.mips.value.ValueAccess;
+import config.CPConfig;
 import midend.ir.instruction.*;
 import midend.ir.type.ArrayType;
 import midend.ir.type.IRType;
 import midend.ir.type.IRTypes;
 import midend.ir.type.PointerType;
+import midend.ir.value.ConstInt;
 import midend.ir.value.Value;
 
 import java.util.List;
@@ -169,6 +171,15 @@ public class MipsInstructionGenerator {
     }
 
     private void genGEP(GEPInstr instr) {
+        if (CPConfig.ENABLE_MIPS_GEN_OPTIM) {
+            genGEPOptimized(instr);
+        }
+        else {
+            genGEPUnoptimized(instr);
+        }
+    }
+    // 未优化
+    private void genGEPUnoptimized(GEPInstr instr) {
         values.loadValue(instr.getPointer(), T0);
 
         IRType type = instr.getSourceType();
@@ -190,9 +201,58 @@ public class MipsInstructionGenerator {
 
         values.storeValue(instr, T0);
     }
+    // 优化版本
+    private void genGEPOptimized(GEPInstr instr) {
+        values.loadValue(instr.getPointer(), T0);
+
+        IRType type = instr.getSourceType();
+        List<Value> indices = instr.getIndices();
+
+        int constOffset = 0;
+
+        for (int i = 0; i < indices.size(); i++) {
+            Value index = indices.get(i);
+            long stride = typeLayout.sizeof(type);
+
+            if (index instanceof ConstInt constant && constant.getType().equals(IRTypes.I32)) {
+                // 常量下标在编译时计算偏移量
+                constOffset += (int) constant.getValue() * (int) stride;
+            }
+            else {
+                // 动态下标在运行时计算
+                values.loadValue(index, T1);
+
+                if (stride != 1) {
+                    if (isPowerOfTwo(stride) && stride <= (1L << 31)) {
+                        int shift = Long.numberOfTrailingZeros(stride);
+                        // 2 的幂用 sll 加速
+                        emitter.emit(SLL, T1, T1, new MipsImm(shift));
+                    }
+                    else {
+                        emitter.emit(LI, T2, new MipsImm((int) stride));
+                        emitter.emit(MUL, T1, T1, T2);
+                    }
+                }
+                emitter.emit(ADDU, T0, T0, T1);
+            }
+
+            if (i + 1 < indices.size()) {
+                type = ((ArrayType) type).getElemType();
+            }
+        }
+
+        if (constOffset != 0) {
+            emitter.emitCalAddr(T0, T0, constOffset);
+        }
+        values.storeValue(instr, T0);
+    }
 
     // HELPER //
     private void invertBoolean() {
         emitter.emit(XORI, T2, T2, new MipsImm(1));
+    }
+
+    private boolean isPowerOfTwo(long value) {
+        return value > 0 && (value & (value - 1)) == 0;
     }
 }
