@@ -5,6 +5,9 @@ import midend.ir.BasicBlock;
 import midend.ir.type.IRType;
 import midend.ir.value.Value;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * %name = phi TYPE [value, block], ...
  */
@@ -41,6 +44,23 @@ public class PhiInstr extends Instruction {
         throw new IllegalStateException(
                 "Missing incoming block"
         );
+    }
+
+    public void removeIncoming(BasicBlock block) {
+        List<Value> remaining = new ArrayList<>();
+
+        for (int i = 0; i < getIncomingCount(); i++) {
+            if (getIncomingBlock(i) != block) {
+                remaining.add(getIncomingValue(i));
+                remaining.add(getIncomingBlock(i));
+            }
+        }
+
+        dropAllReferences();
+
+        for (Value operand : remaining) {
+            addOperand(operand);
+        }
     }
 
     @Override
