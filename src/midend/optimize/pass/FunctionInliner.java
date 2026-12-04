@@ -24,39 +24,6 @@ public class FunctionInliner {
 
     private final Set<Function> recursive = new HashSet<>();
 
-    private static class NameAllocator {
-        private final Set<String> names = new HashSet<>();
-        private int nextId = 0;
-
-        /**
-         * 名称分配
-         */
-        NameAllocator(Function func) {
-            for (Arg arg : func.getArgs()) {
-                names.add(arg.getName());
-            }
-
-            for (BasicBlock block : func.getBasicBlocks()) {
-                names.add(block.getName());
-
-                for (Instruction instr : block.getInstructions()) {
-                    if (instr.hasName()) {
-                        names.add(instr.getName());
-                    }
-                }
-            }
-        }
-
-        String next() {
-            String name;
-
-            do {
-                name = "inl." + nextId++;
-            } while (!names.add(name));
-
-            return name;
-        }
-    }
 
     public boolean run(IRModule module) {
         recursive.clear();
@@ -75,7 +42,7 @@ public class FunctionInliner {
             }
 
             List<CallInstr> calls = collectCalls(caller);
-            NameAllocator names = new NameAllocator(caller);
+            NameAllocator names = new NameAllocator(caller, "inl");
             int budget = MAX_CALLER_GROWTH;
 
             for (CallInstr call : calls) {
@@ -285,36 +252,7 @@ public class FunctionInliner {
         return false;
     }
 
-
     private Instruction cloneInstr(Instruction instr, String name, BasicBlock continuation) {
-        if (instr instanceof BinaryInstr binary) {
-            return new BinaryInstr(binary.getOp(), binary.getOperand1(), binary.getOperand2(), name);
-        }
-
-        if (instr instanceof ICmpInstr cmp) {
-            return new ICmpInstr(cmp.getPredicate(), cmp.getOperand1(), cmp.getOperand2(), name);
-        }
-
-        if (instr instanceof CastInstr cast) {
-            return new CastInstr(cast.getOp(), cast.getOperand(), (IntegerType) cast.getType(), name);
-        }
-
-        if (instr instanceof GEPInstr gep) {
-            return new GEPInstr(gep.getPointer(), gep.getIndices(), name);
-        }
-
-        if (instr instanceof LoadInstr load) {
-            return new LoadInstr(load.getPointer(), name);
-        }
-
-        if (instr instanceof StoreInstr store) {
-            return new StoreInstr(store.getValue(), store.getPointer());
-        }
-
-        if (instr instanceof CallInstr call) {
-            return new CallInstr(call.getCallee(), call.getRArgs(), name);
-        }
-
         if (instr instanceof PhiInstr phi) {
             return new PhiInstr(phi.getType(), name);
         }
@@ -323,6 +261,7 @@ public class FunctionInliner {
             if (br.isConditional()) {
                 return new BranchInstr(br.getCond(), br.getTrueBlock(), br.getFalseBlock());
             }
+
             return new BranchInstr(br.getTarget());
         }
 
@@ -334,8 +273,9 @@ public class FunctionInliner {
             return new UnreachableInstr();
         }
 
-        throw new UnsupportedOperationException(instr.getOpcode());
+        return InstructionCloner.copy(instr, name);
     }
+
 
     private Value remap(Value value, Map<Value, Value> mapping) {
         if (value instanceof Instruction || value instanceof Arg || value instanceof BasicBlock) {

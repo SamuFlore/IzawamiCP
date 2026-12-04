@@ -10,6 +10,7 @@ import midend.optimize.analysis.*;
 import java.util.*;
 
 public class LICM {
+    private final AliasAnalysis alias = new AliasAnalysis();
 
     public boolean run(Function func, FunctionEffects effects) {
         CFG cfg = new CFG(func);
@@ -56,7 +57,7 @@ public class LICM {
                 }
 
                 for (Instruction instr : block.getInstructions()) {
-                    if (!invariants.contains(instr) && isMovable(instr, effects)
+                    if (!invariants.contains(instr) && isMovable(instr, effects, members)
                             && hasInvariantOperands(instr, members, invariants, pred, tree)) {
                         invariants.add(instr);
                         changed = true;
@@ -84,7 +85,7 @@ public class LICM {
         return true;
     }
 
-    private boolean isMovable(Instruction instr, FunctionEffects effects) {
+    private boolean isMovable(Instruction instr, FunctionEffects effects, Set<BasicBlock> members) {
         if (instr instanceof BinaryInstr binary) {
             return FunctionEffects.isSafeBinary(binary);
         }
@@ -93,8 +94,30 @@ public class LICM {
             return effects.isSpeculatable(call.getCallee());
         }
 
-        return instr instanceof ICmpInstr || instr instanceof CastInstr
-                || instr instanceof GEPInstr;
+        if (instr instanceof LoadInstr load) {
+            return canHoistLoad(load, effects, members);
+        }
+
+        return instr instanceof ICmpInstr || instr instanceof CastInstr || instr instanceof GEPInstr;
+    }
+
+    private boolean canHoistLoad(LoadInstr load, FunctionEffects effects, Set<BasicBlock> members) {
+        Value pointer = load.getPointer();
+
+        // 即使循环执行零次，也必须保证提前读取的地址有效
+        if (!alias.isDereferenceable(pointer)) {
+            return false;
+        }
+
+        for (BasicBlock block : members) {
+            for (Instruction instr : block.getInstructions()) {
+                if (alias.mayWrite(instr, pointer, effects)) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
     }
 
     private boolean hasInvariantOperands(Instruction instr, Set<BasicBlock> members,
@@ -122,21 +145,8 @@ public class LICM {
      * 将 pred -> header 拆分为 pred -> preheader -> header
      */
     private BasicBlock createPreheader(Function func, BasicBlock pred, BasicBlock header) {
-        Set<String> names = new HashSet<>();
-
-        for (BasicBlock block : func.getBasicBlocks()) {
-            names.add(block.getName());
-        }
-
-        String name = "licm.pre." + header.getName();
-        String prefix = name;
-        int index = 0;
-
-        while (names.contains(name)) {
-            name = prefix + "." + index++;
-        }
-
-        BasicBlock preheader = new BasicBlock(name);
+        NameAllocator names = new NameAllocator(func, "licm.pre");
+        BasicBlock preheader = new BasicBlock(names.next());
 
         int position = func.getBasicBlocks().indexOf(header);
         func.getBasicBlocks().add(position, preheader);

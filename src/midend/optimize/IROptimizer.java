@@ -18,21 +18,16 @@ public class IROptimizer {
             new Mem2Reg().run(func);
         }
 
-        // 内联前优化，缩小函数体
         optimizeSSA(module);
 
-        // 删除无用函数
         new DeadFunctionElimination().run(module);
 
-        // 函数内联
         if (new FunctionInliner().run(module)) {
             optimizeSSA(module);
         }
 
-        // 删除内联后不再使用的函数
         new DeadFunctionElimination().run(module);
     }
-
 
     private void optimizeSSA(IRModule module) {
         ConstantFold constantFold = new ConstantFold();
@@ -40,10 +35,14 @@ public class IROptimizer {
         GVN gvn = new GVN();
         DCE dce = new DCE();
         LICM licm = new LICM();
+        MemoryOptimization memory = new MemoryOptimization();
+        StrengthReduction strength = new StrengthReduction();
+        LoopUnroll unroll = new LoopUnroll();
 
         boolean changed;
+
         do {
-            changed = false;
+            changed = memory.foldGlobals(module);
 
             FunctionEffects effects = new FunctionEffects(module);
 
@@ -55,8 +54,16 @@ public class IROptimizer {
                 changed |= constantFold.run(func);
                 changed |= simplifyCFG.run(func);
                 changed |= gvn.run(func, effects);
+                changed |= memory.run(func, effects);
                 changed |= dce.run(func, effects);
                 changed |= licm.run(func, effects);
+
+                if (unroll.run(func)) {
+                    changed = true;
+                }
+                else {
+                    changed |= strength.run(func);
+                }
             }
         } while (changed);
     }
