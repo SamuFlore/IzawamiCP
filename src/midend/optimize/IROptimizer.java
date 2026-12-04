@@ -1,12 +1,20 @@
 package midend.optimize;
 
+import midend.ir.Function;
 import midend.ir.IRModule;
+import midend.optimize.pass.RemoveUnreachableBlocks;
 
 /**
  * midend 优化器，针对 LLVM IR
  */
 public class IROptimizer {
     public void run(IRModule module) {
-        // TODO: 代码优化
+        for (Function func : module.getFuncs()) {
+            if (func.isDeclare()) {
+                continue;
+            }
+
+            new RemoveUnreachableBlocks().run(func);
+        }
     }
 }

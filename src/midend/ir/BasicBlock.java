@@ -3,10 +3,12 @@ package midend.ir;
 import midend.ir.instruction.Instruction;
 import midend.ir.type.IRTypes;
 import midend.ir.value.Value;
+import midend.optimize.analysis.CFG;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 
 /**
  * 基本块属于值，类型是 label，其名字为 label 的名字，内含若干指令
@@ -31,12 +33,29 @@ public class BasicBlock extends Value {
 
 
     public void insertInstr(int index, Instruction instr) {
-        if (index < 0 || index > instructions.size()) {
+        int size = instructions.size();
+
+        if (index < 0 || index > size) {
             throw new IndexOutOfBoundsException(index);
         }
+
+        if (isTerminated() && index == size) {
+            throw new IllegalArgumentException(
+                    "Cannot insert after terminator"
+            );
+        }
+
+        if (instr.isTerminator()
+                && (index != size || isTerminated())) {
+            throw new IllegalArgumentException(
+                    "Invalid terminator position"
+            );
+        }
+
         instr.attachTo(this);
         instructions.add(index, instr);
     }
+
 
     public List<Instruction> getInstructions() {
         return Collections.unmodifiableList(instructions);
@@ -68,5 +87,16 @@ public class BasicBlock extends Value {
 
     public Instruction getTerminator() {
         return isTerminated() ? instructions.get(instructions.size() - 1) : null;
+    }
+
+    /**
+     * 清空基本块中的指令，同时注销操作数的 Use，用于整体删除不可达基本块
+     */
+    public void clearInstructions() {
+        for (Instruction instr : instructions) {
+            instr.detachFromParent();
+        }
+
+        instructions.clear();
     }
 }
