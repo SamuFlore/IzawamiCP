@@ -134,43 +134,44 @@ public class ConstantFold {
         Value lhs = instr.getOperand1();
         Value rhs = instr.getOperand2();
 
-        boolean result;
-
         if (lhs instanceof ConstInt a && rhs instanceof ConstInt b) {
-
-            long u1 = unsignedValue(a);
-            long u2 = unsignedValue(b);
-
-            long s1 = signedValue(a);
-            long s2 = signedValue(b);
-
-            result = switch (instr.getPredicate()) {
-                case EQ -> u1 == u2;
-                case NE -> u1 != u2;
-
-                case UGT -> u1 > u2;
-                case UGE -> u1 >= u2;
-                case ULT -> u1 < u2;
-                case ULE -> u1 <= u2;
-
-                case SGT -> s1 > s2;
-                case SGE -> s1 >= s2;
-                case SLT -> s1 < s2;
-                case SLE -> s1 <= s2;
-            };
+            return foldICmp(instr.getPredicate(), a, b);
         }
-        else if (lhs == rhs) {
-            result = switch (instr.getPredicate()) {
+
+        if (lhs == rhs) {
+            boolean result = switch (instr.getPredicate()) {
                 case EQ, UGE, ULE, SGE, SLE -> true;
                 case NE, UGT, ULT, SGT, SLT -> false;
             };
+
+            return new ConstInt(IRTypes.I1, result ? 1 : 0);
         }
-        else {
-            return null;
-        }
+
+        return null;
+    }
+
+    static ConstInt foldICmp(ICmpPredicate predicate, ConstInt a, ConstInt b) {
+        long u1 = unsignedValue(a);
+        long u2 = unsignedValue(b);
+        long s1 = signedValue(a);
+        long s2 = signedValue(b);
+
+        boolean result = switch (predicate) {
+            case EQ -> u1 == u2;
+            case NE -> u1 != u2;
+            case UGT -> u1 > u2;
+            case UGE -> u1 >= u2;
+            case ULT -> u1 < u2;
+            case ULE -> u1 <= u2;
+            case SGT -> s1 > s2;
+            case SGE -> s1 >= s2;
+            case SLT -> s1 < s2;
+            case SLE -> s1 <= s2;
+        };
 
         return new ConstInt(IRTypes.I1, result ? 1 : 0);
     }
+
     /**
      * Cast 优化
      */
@@ -225,7 +226,7 @@ public class ConstantFold {
     }
 
 
-    private Value foldBinary(BinaryOp op, IntegerType type, ConstInt a, ConstInt b) {
+    static ConstInt foldBinary(BinaryOp op, IntegerType type, ConstInt a, ConstInt b) {
         long lhs = unsignedValue(a);
         long rhs = unsignedValue(b);
 
@@ -266,18 +267,18 @@ public class ConstantFold {
     }
 
 
-    private long mask(IntegerType type) {
+    private static long mask(IntegerType type) {
         return (1L << type.getWidth()) - 1;
     }
 
     // 将整数解释为无符号数
-    private long unsignedValue(ConstInt constant) {
+    private static long unsignedValue(ConstInt constant) {
         IntegerType type = (IntegerType) constant.getType();
         return constant.getValue() & mask(type);
     }
 
     // 将整数解释为有符号数
-    private long signedValue(ConstInt constant) {
+    private static long signedValue(ConstInt constant) {
         IntegerType type = (IntegerType) constant.getType();
 
         long value = unsignedValue(constant);
@@ -287,7 +288,7 @@ public class ConstantFold {
     }
 
     // 创建经过位宽截断的常量
-    private ConstInt constant(IntegerType type, long value) {
+    static ConstInt constant(IntegerType type, long value) {
         value &= mask(type);
 
         if (type.equals(IRTypes.I32)) {

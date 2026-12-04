@@ -1,6 +1,7 @@
 
 package midend.optimize;
 
+import config.CPConfig;
 import midend.ir.Function;
 import midend.ir.IRModule;
 import midend.optimize.analysis.FunctionEffects;
@@ -29,8 +30,11 @@ public class IROptimizer {
         new DeadFunctionElimination().run(module);
     }
 
+
     private void optimizeSSA(IRModule module) {
         ConstantFold constantFold = new ConstantFold();
+        Reassociation reassociation = new Reassociation();
+        SCCP sccp = new SCCP();
         SimplifyCFG simplifyCFG = new SimplifyCFG();
         GVN gvn = new GVN();
         DCE dce = new DCE();
@@ -52,6 +56,15 @@ public class IROptimizer {
                 }
 
                 changed |= constantFold.run(func);
+
+                if (CPConfig.ENABLE_REASSOCIATION) {
+                    changed |= reassociation.run(func);
+                }
+
+                if (CPConfig.ENABLE_SCCP) {
+                    changed |= sccp.run(func);
+                }
+
                 changed |= simplifyCFG.run(func);
                 changed |= gvn.run(func, effects);
                 changed |= memory.run(func, effects);
@@ -67,4 +80,5 @@ public class IROptimizer {
             }
         } while (changed);
     }
+
 }

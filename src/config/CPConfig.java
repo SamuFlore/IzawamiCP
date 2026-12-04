@@ -30,5 +30,11 @@ public final class CPConfig {
                     System.getProperty("optim.regalloc", Boolean.toString(ENABLE_MIPS_GEN_OPTIM))
             );
 
+    public static final boolean ENABLE_REASSOCIATION =
+            Boolean.parseBoolean(System.getProperty("optim.reassoc", "true"));
+
+    public static final boolean ENABLE_SCCP =
+            Boolean.parseBoolean(System.getProperty("optim.sccp", "true"));
+
     private CPConfig() {}
 }
