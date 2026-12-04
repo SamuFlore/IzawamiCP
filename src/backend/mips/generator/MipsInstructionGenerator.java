@@ -182,12 +182,18 @@ public class MipsInstructionGenerator {
                 invertBoolean(dst);
             }
         }
-        values.storeValue(instr, dst);
+        values.storeNormalizedValue(instr, dst);
     }
 
     private void genCast(CastInstr instr) {
         MipsReg src = values.readRegister(instr.getOperand(), T0);
-        values.storeValue(instr, src);
+
+        if (instr.getOp() == CastOp.ZEXT) {
+            values.storeNormalizedValue(instr, src);
+        }
+        else {
+            values.storeValue(instr, src);
+        }
     }
 
 
@@ -203,7 +209,7 @@ public class MipsInstructionGenerator {
                 : LW;
 
         emitter.emitLoad(opcode, dst, addr, 0);
-        values.storeValue(instr, dst);
+        values.storeNormalizedValue(instr, dst);
     }
 
 
@@ -254,10 +260,10 @@ public class MipsInstructionGenerator {
     }
     // 优化版本
     private void genGEPOptimized(GEPInstr instr) {
-        values.loadValue(instr.getPointer(), T0);
-
         IRType type = instr.getSourceType();
         List<Value> indices = instr.getIndices();
+        List<Value> dynamicIndices = new java.util.ArrayList<>();
+        List<Long> strides = new java.util.ArrayList<>();
 
         int constOffset = 0;
 
@@ -266,25 +272,11 @@ public class MipsInstructionGenerator {
             long stride = typeLayout.sizeof(type);
 
             if (index instanceof ConstInt constant && constant.getType().equals(IRTypes.I32)) {
-                // 常量下标在编译时计算偏移量
                 constOffset += (int) constant.getValue() * (int) stride;
             }
             else {
-                // 动态下标在运行时计算
-                values.loadValue(index, T1);
-
-                if (stride != 1) {
-                    if (isPowerOfTwo(stride) && stride <= (1L << 31)) {
-                        int shift = Long.numberOfTrailingZeros(stride);
-                        // 2 的幂用 sll 加速
-                        emitter.emit(SLL, T1, T1, new MipsImm(shift));
-                    }
-                    else {
-                        emitter.emit(LI, T2, new MipsImm((int) stride));
-                        emitter.emit(MUL, T1, T1, T2);
-                    }
-                }
-                emitter.emit(ADDU, T0, T0, T1);
+                dynamicIndices.add(index);
+                strides.add(stride);
             }
 
             if (i + 1 < indices.size()) {
@@ -292,11 +284,40 @@ public class MipsInstructionGenerator {
             }
         }
 
-        if (constOffset != 0) {
-            emitter.emitCalAddr(T0, T0, constOffset);
+        MipsReg addr = values.readRegister(instr.getPointer(), T0);
+        MipsReg dst = resultRegister(instr, T2);
+
+        for (int i = 0; i < dynamicIndices.size(); i++) {
+            MipsReg index = values.readRegister(dynamicIndices.get(i), T1);
+            long stride = strides.get(i);
+
+            if (stride != 1) {
+                if (isPowerOfTwo(stride) && stride <= (1L << 31)) {
+                    emitter.emit(SLL, T1, index, new MipsImm(Long.numberOfTrailingZeros(stride)));
+                }
+                else {
+                    emitter.emit(LI, T2, new MipsImm((int) stride));
+                    emitter.emit(MUL, T1, index, T2);
+                }
+
+                index = T1;
+            }
+
+            boolean last = i + 1 == dynamicIndices.size();
+            MipsReg result = last && constOffset == 0 ? dst : T0;
+
+            emitter.emit(ADDU, result, addr, index);
+            addr = result;
         }
-        values.storeValue(instr, T0);
+
+        if (constOffset != 0) {
+            emitter.emitCalAddr(dst, addr, constOffset);
+            addr = dst;
+        }
+
+        values.storeNormalizedValue(instr, addr);
     }
+
 
     // HELPER //
     private void invertBoolean(MipsReg reg) {

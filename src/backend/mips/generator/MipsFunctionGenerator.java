@@ -109,18 +109,26 @@ public class MipsFunctionGenerator {
     /**
      * 分配栈帧 - 保存 ra, 旧 fp - 建立新 fp
      */
-
     private void genPrologue(FrameLayout frame) {
-        emitter.emitCalAddr(SP, SP, -frame.getFrameSize());
+        if (frame.getFrameSize() != 0) {
+            emitter.emitCalAddr(SP, SP, -frame.getFrameSize());
+        }
 
-        emitter.emitStore(SW, RA, SP, frame.getRaOffset());
+        if (frame.getRaOffset() >= 0) {
+            emitter.emitStore(SW, RA, SP, frame.getRaOffset());
+        }
 
-        emitter.emitStore(SW, FP, SP, frame.getFpOffset());
+        if (frame.getFpOffset() >= 0) {
+            emitter.emitStore(SW, FP, SP, frame.getFpOffset());
+        }
 
         for (var entry : frame.getSavedRegisterOffsets().entrySet()) {
             emitter.emitStore(SW, entry.getKey(), SP, entry.getValue());
         }
-        emitter.emit(MOVE, FP, SP);
+
+        if (frame.getFpOffset() >= 0) {
+            emitter.emit(MOVE, FP, SP);
+        }
     }
 
     /**
@@ -128,14 +136,19 @@ public class MipsFunctionGenerator {
      */
     private void genParameters(Function func, FrameLayout frame, ValueAccess values) {
         for (Arg arg : func.getArgs()) {
+            if (CPConfig.ENABLE_MIPS_GEN_OPTIM && !arg.hasUses()) {
+                continue;
+            }
+
             int index = arg.getIndex();
-            // a0 - a3
+
             if (index < MipsCallingConvention.ARG_REGISTER_COUNT) {
                 values.storeValue(arg, MipsCallingConvention.argRegister(index));
             }
             else {
                 long offset = frame.getInputStackArgOffset(index);
-                emitter.emitLoad(LW, T0, FP, offset);
+
+                emitter.emitLoad(LW, T0, frame.getBaseRegister(), offset);
                 values.storeValue(arg, T0);
             }
         }
@@ -144,20 +157,14 @@ public class MipsFunctionGenerator {
     /**
      * LLVM IR br -> MIPS j / bne
      */
-
-    private void genBranch(
-            BranchInstr instr,
-            Map<BasicBlock, String> labels,
-            ValueAccess values,
-            PhiCopyGenerator phiCopies
-    ) {
+    private void genBranch(BranchInstr instr, Map<BasicBlock, String> labels,
+                           ValueAccess values, PhiCopyGenerator phiCopies) {
         BasicBlock from = instr.getParent();
 
         if (!instr.isConditional()) {
             BasicBlock target = instr.getTarget();
 
             phiCopies.generate(from, target);
-
             emitter.emit(J, new MipsLabelOp(labels.get(target)));
 
             return;
@@ -169,25 +176,29 @@ public class MipsFunctionGenerator {
         String trueLabel = labels.get(trueBlock);
         String falseLabel = labels.get(falseBlock);
 
-        MipsReg cond = values.readRegister(instr.getCond(), T0);
-
-        // true 边无需 Phi 复制
         if (!phiCopies.hasCopies(from, trueBlock)) {
-            emitter.emit(BNE, cond, ZERO, new MipsLabelOp(trueLabel));
+            emitConditionalBranch(instr, values, trueLabel, true);
             phiCopies.generate(from, falseBlock);
             emitter.emit(J, new MipsLabelOp(falseLabel));
+
+            return;
+        }
+
+        if (!phiCopies.hasCopies(from, falseBlock)) {
+            emitConditionalBranch(instr, values, falseLabel, false);
+            phiCopies.generate(from, trueBlock);
+            emitter.emit(J, new MipsLabelOp(trueLabel));
+
             return;
         }
 
         String edgeLabel = labels.get(from) + "_phi_true";
 
-        emitter.emit(BNE, cond, ZERO, new MipsLabelOp(edgeLabel));
+        emitConditionalBranch(instr, values, edgeLabel, true);
 
-        // false edge
         phiCopies.generate(from, falseBlock);
         emitter.emit(J, new MipsLabelOp(falseLabel));
 
-        // true edge
         module.addText(new MipsLabel(edgeLabel));
         phiCopies.generate(from, trueBlock);
         emitter.emit(J, new MipsLabelOp(trueLabel));
@@ -208,23 +219,90 @@ public class MipsFunctionGenerator {
         if (isMain) {
             emitter.emit(LI, V0, new MipsImm(10));
             emitter.emit(SYSCALL);
+            return;
         }
-        else {
-            // 恢复 S 寄存器
-            for (var entry : frame.getSavedRegisterOffsets().entrySet()) {
-                emitter.emitLoad(LW, entry.getKey(), FP, entry.getValue());
+
+        MipsReg base = frame.getBaseRegister();
+
+        for (var entry : frame.getSavedRegisterOffsets().entrySet()) {
+            emitter.emitLoad(LW, entry.getKey(), base, entry.getValue());
+        }
+
+        if (frame.getRaOffset() >= 0) {
+            emitter.emitLoad(LW, RA, base, frame.getRaOffset());
+        }
+
+        if (frame.getFpOffset() >= 0) {
+            emitter.emitLoad(LW, T8, FP, frame.getFpOffset());
+        }
+
+        if (frame.getFrameSize() != 0) {
+            emitter.emitCalAddr(SP, base, frame.getFrameSize());
+        }
+
+        if (frame.getFpOffset() >= 0) {
+            emitter.emit(MOVE, FP, T8);
+        }
+
+        emitter.emit(JR, RA);
+    }
+
+    private boolean canFuseCompare(ICmpInstr cmp) {
+        if (!CPConfig.ENABLE_MIPS_GEN_OPTIM || cmp.getUses().size() != 1) {
+            return false;
+        }
+
+        if (!(cmp.getParent().getTerminator() instanceof BranchInstr branch)
+                || !branch.isConditional() || branch.getCond() != cmp) {
+            return false;
+        }
+
+        List<Instruction> instructions = cmp.getParent().getInstructions();
+
+        return instructions.get(instructions.size() - 2) == cmp;
+    }
+
+
+    private void emitConditionalBranch(BranchInstr branch, ValueAccess values,
+                                       String target, boolean jumpOnTrue) {
+        if (branch.getCond() instanceof ICmpInstr cmp && canFuseCompare(cmp)) {
+            MipsReg lhs = values.readRegister(cmp.getOperand1(), T0);
+            MipsReg rhs = values.readRegister(cmp.getOperand2(), T1);
+            MipsLabelOp label = new MipsLabelOp(target);
+
+            switch (cmp.getPredicate()) {
+                case EQ -> emitter.emit(jumpOnTrue ? BEQ : BNE, lhs, rhs, label);
+                case NE -> emitter.emit(jumpOnTrue ? BNE : BEQ, lhs, rhs, label);
+
+                case SLT, SGE, ULT, UGE -> {
+                    boolean unsigned = cmp.getPredicate() == ICmpPredicate.ULT
+                            || cmp.getPredicate() == ICmpPredicate.UGE;
+
+                    boolean inverted = cmp.getPredicate() == ICmpPredicate.SGE
+                            || cmp.getPredicate() == ICmpPredicate.UGE;
+
+                    emitter.emit(unsigned ? SLTU : SLT, T2, lhs, rhs);
+                    emitter.emit(jumpOnTrue != inverted ? BNE : BEQ, T2, ZERO, label);
+                }
+
+                case SGT, SLE, UGT, ULE -> {
+                    boolean unsigned = cmp.getPredicate() == ICmpPredicate.UGT
+                            || cmp.getPredicate() == ICmpPredicate.ULE;
+
+                    boolean inverted = cmp.getPredicate() == ICmpPredicate.SLE
+                            || cmp.getPredicate() == ICmpPredicate.ULE;
+
+                    emitter.emit(unsigned ? SLTU : SLT, T2, rhs, lhs);
+                    emitter.emit(jumpOnTrue != inverted ? BNE : BEQ, T2, ZERO, label);
+                }
             }
 
-            emitter.emitLoad(LW, RA, FP, frame.getRaOffset());
-
-            emitter.emitLoad(LW, T8, FP, frame.getFpOffset());
-
-            emitter.emitCalAddr(SP, FP, frame.getFrameSize());
-
-            emitter.emit(MOVE, FP, T8);
-
-            emitter.emit(JR, RA);
+            return;
         }
+
+        MipsReg cond = values.readRegister(branch.getCond(), T0);
+        emitter.emit(jumpOnTrue ? BNE : BEQ, cond, ZERO, new MipsLabelOp(target));
     }
+
 
 }

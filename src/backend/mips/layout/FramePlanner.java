@@ -2,6 +2,7 @@ package backend.mips.layout;
 
 import backend.mips.operand.MipsReg;
 import backend.optimize.regalloc.RegisterAllocator;
+import config.CPConfig;
 import midend.ir.BasicBlock;
 import midend.ir.Function;
 import midend.ir.instruction.AllocaInstr;
@@ -33,6 +34,9 @@ public class FramePlanner {
     public FrameLayout plan(Function func, Map<Value, MipsReg> registers) {
         Map<AllocaInstr, StackObject> objects = new IdentityHashMap<>();
         Map<Value, StackSlot> slots = new IdentityHashMap<>();
+        boolean optimized = CPConfig.ENABLE_MIPS_GEN_OPTIM;
+        boolean isMain = func.getName().equals("main");
+        boolean hasCall = false;
 
         long outgoingSize = 0;
         // 确定最大传参空间
@@ -41,6 +45,10 @@ public class FramePlanner {
                 if (instr instanceof CallInstr call) {
                     long size = MipsCallingConvention.outgoingArgSize(call.getRArgs().size());
                     outgoingSize = Math.max(outgoingSize, size);
+
+                    if (!call.getCallee().isDeclare()) {
+                        hasCall = true;
+                    }
                 }
             }
         }
@@ -65,7 +73,7 @@ public class FramePlanner {
 
         // 为形参分配 stackSlot
         for (Arg arg : func.getArgs()) {
-            if (registers.containsKey(arg)) {
+            if (registers.containsKey(arg) || (optimized && !arg.hasUses())) {
                 continue;
             }
             offset = typeLayout.alignup(
@@ -79,9 +87,9 @@ public class FramePlanner {
         for (BasicBlock block : func.getBasicBlocks()) {
             for (Instruction instr : block.getInstructions()) {
                 // alloca 或 void 类型的指令不产生临时值
-                if (instr instanceof AllocaInstr
-                        || instr.getType().equals(IRTypes.VOID)
-                        || registers.containsKey(instr)) {
+                if (instr instanceof AllocaInstr || instr.getType().equals(IRTypes.VOID)
+                        || registers.containsKey(instr)
+                        || (optimized && instr instanceof CallInstr && !instr.hasUses())) {
                     continue;
                 }
                 offset = typeLayout.alignup(offset, MipsCallingConvention.WORD_SIZE);
@@ -108,17 +116,28 @@ public class FramePlanner {
             }
         }
 
-        long needRegSize = 2L * MipsCallingConvention.WORD_SIZE;
+        long fpOffset = -1;
+        long raOffset = -1;
+        long frameSize;
 
-        long frameSize = typeLayout.alignup(offset + needRegSize, MipsCallingConvention.STACK_ALIGNMENT);
+        if (optimized) {
+            if (hasCall && !isMain) {
+                offset = typeLayout.alignup(offset, MipsCallingConvention.WORD_SIZE);
+                raOffset = offset;
+                offset += MipsCallingConvention.WORD_SIZE;
+            }
 
-        long fpOffset = frameSize - needRegSize;
-        long raOffset = fpOffset + MipsCallingConvention.WORD_SIZE;
+            frameSize = typeLayout.alignup(offset, MipsCallingConvention.STACK_ALIGNMENT);
+        }
+        else {
+            long needRegSize = 2L * MipsCallingConvention.WORD_SIZE;
 
-        return new FrameLayout(
-                objects, slots,
-                 fpOffset, raOffset, frameSize,
-                registers, savedRegisterOffsets
-        );
+            frameSize = typeLayout.alignup(offset + needRegSize, MipsCallingConvention.STACK_ALIGNMENT);
+            fpOffset = frameSize - needRegSize;
+            raOffset = fpOffset + MipsCallingConvention.WORD_SIZE;
+        }
+
+        return new FrameLayout(objects, slots, fpOffset, raOffset, frameSize,
+                registers, savedRegisterOffsets);
     }
 }

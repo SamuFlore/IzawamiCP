@@ -96,7 +96,7 @@ public class PhiCopyGenerator {
             Value source = pending.remove(ready);
 
             if (location(source).equals(saved)) {
-                values.storeValue(ready, T3);
+                values.storeNormalizedValue(ready, T3);
             }
             else {
                 copy(ready, source);
@@ -129,7 +129,7 @@ public class PhiCopyGenerator {
         }
         else {
             values.loadValue(source, T0);
-            values.storeValue(dest, T0);
+            values.storeNormalizedValue(dest, T0);
         }
     }
 }

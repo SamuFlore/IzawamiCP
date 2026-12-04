@@ -38,7 +38,7 @@ public class MipsValueAccess implements ValueAccess {
         }
         else if (value instanceof AllocaInstr alloca) {
             long offset = frame.getObject(alloca).getOffset();
-            emitter.emitCalAddr(dst, MipsReg.FP, offset);
+            emitter.emitCalAddr(dst, frame.getBaseRegister(), offset);
         }
         else if (value instanceof GlobalVar global) {
             // la dst, label
@@ -47,45 +47,50 @@ public class MipsValueAccess implements ValueAccess {
         else {
             // 普通 IR value
             long offset = frame.getSlot(value).getOffset();
-            emitter.emitLoad(MipsOpcode.LW, dst, MipsReg.FP, offset);
+            emitter.emitLoad(MipsOpcode.LW, dst, frame.getBaseRegister(), offset);
         }
     }
 
 
     @Override
     public void storeValue(Value value, MipsReg src) {
-        MipsReg reg = getRegister(value);
-
         boolean isI1 = value.getType().equals(IRTypes.I1);
         boolean isI8 = value.getType().equals(IRTypes.I8);
 
-        // 已分配物理寄存器
+        if (!isI1 && !isI8) {
+            storeNormalizedValue(value, src);
+            return;
+        }
+
+        MipsReg reg = getRegister(value);
+
         if (reg != null) {
-            if (isI1 || isI8) {
-                emitter.emit(MipsOpcode.ANDI, reg, src, new MipsImm(isI1 ? 1 : 255));
-            }
-            else if (reg != src) {
+            emitter.emit(MipsOpcode.ANDI, reg, src, new MipsImm(isI1 ? 1 : 255));
+            return;
+        }
+
+        MipsReg temp = switch (src) {
+            case T0, T1, T2 -> src;
+            default -> MipsReg.T2;
+        };
+
+        emitter.emit(MipsOpcode.ANDI, temp, src, new MipsImm(isI1 ? 1 : 255));
+        storeNormalizedValue(value, temp);
+    }
+
+    @Override
+    public void storeNormalizedValue(Value value, MipsReg src) {
+        MipsReg reg = getRegister(value);
+
+        if (reg != null) {
+            if (reg != src) {
                 emitter.emit(MipsOpcode.MOVE, reg, src);
             }
             return;
         }
 
-        // 未分配物理寄存器，写入栈槽
-        if (isI1 || isI8) {
-            // 可以覆盖计算用的临时寄存器，
-            // 但不能覆盖其他活跃 Value 所在寄存器
-            MipsReg temp = switch (src) {
-                case T0, T1, T2 -> src;
-                default -> MipsReg.T2;
-            };
-
-            emitter.emit(MipsOpcode.ANDI, temp, src, new MipsImm(isI1 ? 1 : 255));
-            src = temp;
-        }
-
         long offset = frame.getSlot(value).getOffset();
-
-        emitter.emitStore(MipsOpcode.SW, src, MipsReg.FP, offset);
+        emitter.emitStore(MipsOpcode.SW, src, frame.getBaseRegister(), offset);
     }
 
     // HELPER //

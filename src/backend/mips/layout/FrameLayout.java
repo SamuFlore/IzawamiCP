@@ -94,4 +94,8 @@ public class FrameLayout {
     public Map<MipsReg, Long> getSavedRegisterOffsets() {
         return savedRegisterOffsets;
     }
+
+    public MipsReg getBaseRegister() {
+        return fpOffset >= 0 ? MipsReg.FP : MipsReg.SP;
+    }
 }

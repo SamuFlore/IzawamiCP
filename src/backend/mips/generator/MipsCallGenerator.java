@@ -3,6 +3,7 @@ package backend.mips.generator;
 import backend.mips.layout.MipsCallingConvention;
 import backend.mips.operand.MipsLabelOp;
 import backend.mips.value.ValueAccess;
+import config.CPConfig;
 import midend.ir.instruction.CallInstr;
 import midend.ir.type.IRTypes;
 import midend.ir.value.Value;
@@ -38,7 +39,8 @@ public class MipsCallGenerator {
             emitter.emit(JAL, new MipsLabelOp(MipsLabelGenerator.genFuncLabel(instr.getCallee())));
         }
         // 保存返回值
-        if (!instr.getType().equals(IRTypes.VOID)) {
+        if (!instr.getType().equals(IRTypes.VOID)
+                && (!CPConfig.ENABLE_MIPS_GEN_OPTIM || instr.hasUses())) {
             values.storeValue(instr, V0);
         }
     }
