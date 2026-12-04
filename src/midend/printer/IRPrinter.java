@@ -138,6 +138,9 @@ public class IRPrinter {
         else if (instr instanceof UnreachableInstr) {
             sb.append("unreachable");
         }
+        else if (instr instanceof PhiInstr phi) {
+            printPhiInstr(sb, phi);
+        }
         else {
             throw new UnsupportedOperationException(
                     "Unsupported instruction: "
@@ -281,6 +284,28 @@ public class IRPrinter {
                 .append(" to ")
                 .append(formatType(instr.getType()));
     }
+
+
+    private void printPhiInstr(StringBuilder sb, PhiInstr instr) {
+        printResultName(sb, instr);
+
+        sb.append("phi ")
+                .append(formatType(instr.getType()))
+                .append(' ');
+
+        for (int i = 0; i < instr.getIncomingCount(); i++) {
+            if (i > 0) {
+                sb.append(", ");
+            }
+
+            sb.append("[ ")
+                    .append(formatValue(instr.getIncomingValue(i)))
+                    .append(", ")
+                    .append(formatValue(instr.getIncomingBlock(i)))
+                    .append(" ]");
+        }
+    }
+
 
     /**
      * %name =

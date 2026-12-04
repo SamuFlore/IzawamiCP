@@ -43,6 +43,7 @@ public class MipsFunctionGenerator {
         }
         FrameLayout frame = framePlanner.plan(func);
         ValueAccess values = new StackValueAccess(frame, emitter);
+        PhiCopyGenerator phiCopies = new PhiCopyGenerator(values);
         MipsInstructionGenerator instrGenerator = new MipsInstructionGenerator(emitter, values);
         MipsCallGenerator callGenerator = new MipsCallGenerator(emitter, values);
 
@@ -71,8 +72,11 @@ public class MipsFunctionGenerator {
             module.addText(new MipsLabel(labels.get(block)));
 
             for (Instruction instr : block.getInstructions()) {
-                if (instr instanceof BranchInstr branch) {
-                    genBranch(branch, labels, values);
+                if (instr instanceof PhiInstr) {
+                    continue;
+                }
+                else if (instr instanceof BranchInstr branch) {
+                    genBranch(branch, labels, values, phiCopies);
                 }
                 else if (instr instanceof ReturnInstr ret) {
                     genReturn(ret, exitLabel, values, isMain);
@@ -130,20 +134,50 @@ public class MipsFunctionGenerator {
     /**
      * LLVM IR br -> MIPS j / bne
      */
-    private void genBranch(BranchInstr instr, Map<BasicBlock, String> labels, ValueAccess values) {
-        if (!instr.isConditional()) {
-            // j label
-            emitter.emit(J, new MipsLabelOp(labels.get(instr.getTarget())));
-        }
-        else {
-            // bne T0, ZERO, true
-            // j false
-            values.loadValue(instr.getCond(), T0);
-            emitter.emit(BNE, T0, ZERO, new MipsLabelOp(labels.get(instr.getTrueBlock())));
-            emitter.emit(J, new MipsLabelOp(labels.get(instr.getFalseBlock())));
-        }
-    }
+    private void genBranch(BranchInstr instr, Map<BasicBlock, String> labels, ValueAccess values, PhiCopyGenerator phiCopies) {
+        BasicBlock from = instr.getParent();
 
+        // 无条件跳转
+        if (!instr.isConditional()) {
+            BasicBlock target = instr.getTarget();
+            phiCopies.generate(from, target);
+            emitter.emit(J, new MipsLabelOp(labels.get(target)));
+            return;
+        }
+
+        BasicBlock trueBlock = instr.getTrueBlock();
+        BasicBlock falseBlock = instr.getFalseBlock();
+
+        String trueLabel = labels.get(trueBlock);
+        String falseLabel = labels.get(falseBlock);
+
+        values.loadValue(instr.getCond(), T0);
+
+        // true 路径没有 Phi，可以直接跳转
+        if (!phiCopies.hasPhi(trueBlock)) {
+            emitter.emit(BNE, T0, ZERO, new MipsLabelOp(trueLabel));
+
+            phiCopies.generate(from, falseBlock);
+
+            emitter.emit(J, new MipsLabelOp(falseLabel));
+            return;
+        }
+
+        // true 路径需要执行 Phi 复制
+        String edgeLabel = labels.get(from) + "_phi_true";
+
+        emitter.emit(BNE, T0, ZERO, new MipsLabelOp(edgeLabel));
+
+        // false edge
+        phiCopies.generate(from, falseBlock);
+        emitter.emit(J, new MipsLabelOp(falseLabel));
+
+        // true edge
+        module.addText(new MipsLabel(edgeLabel));
+
+        phiCopies.generate(from, trueBlock);
+        emitter.emit(J, new MipsLabelOp(trueLabel));
+    }
     /**
      * 返回值放 v0，跳 exitLabel
      */
