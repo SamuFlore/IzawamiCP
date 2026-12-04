@@ -20,6 +20,10 @@ public class ConstArithmetic {
     private  MipsEmitter emitter;
     private  ValueAccess values;
 
+    private record MagicNumber(int multiplier, int shift) {
+
+    }
+
     public ConstArithmetic(MipsEmitter emitter, ValueAccess values) {
         this.emitter = emitter;
         this.values = values;
@@ -137,9 +141,15 @@ public class ConstArithmetic {
         long magnitude = signed ? Math.abs((long) divisor)
                 : Integer.toUnsignedLong(divisor);
 
-        // 此处只处理二次幂
+        // 非二次幂除数，尝试 MagicNumber
         if (!isPowerOfTwo(magnitude)) {
-            return false;
+            if (!signed) {
+                return false;
+            }
+            values.loadValue(instr.getOperand1(), T0);
+            genSignedMagicDiv(divisor, remainder);
+            values.storeValue(instr, T2);
+            return true;
         }
 
         int shift = Long.numberOfTrailingZeros(magnitude);
@@ -175,6 +185,74 @@ public class ConstArithmetic {
         values.storeValue(instr, T2);
         return true;
     }
+
+
+    /**
+     * 计算正的非二次幂除数对应的 Magic Number
+     */
+    private MagicNumber computeMagic(int divisor) {
+        for (int shift = 0; shift <= 30; shift++) {
+            long scale = 1L << (32 + shift);
+
+            // 向上取整
+            long multiplier = (scale + divisor - 1) / divisor;
+
+            // 计算近似误差
+            long error = multiplier * divisor - scale;
+
+            if (error <= (1L << (shift + 1))) {
+                return new MagicNumber((int) multiplier, shift);
+            }
+        }
+
+        throw new IllegalStateException(
+                "Cannot compute magic number: " + divisor
+        );
+    }
+
+
+    /**
+     * 有符号非二次幂常数除法和取余
+     * T0: 被除数
+     * T2: 最终结果
+     */
+    private void genSignedMagicDiv(int divisor, boolean remainder) {
+        int magnitude = Math.abs(divisor);
+        MagicNumber magic = computeMagic(magnitude);
+
+        // 计算 64 位乘积并取得高 32 位，除法转乘法
+        emitter.emit(LI, T1, new MipsImm(magic.multiplier()));
+
+        emitter.emit(MULT, T0, T1);
+        emitter.emit(MFHI, T2);
+
+        // 魔数超过有符号 int 范围时进行修正
+        if (magic.multiplier() < 0) {
+            emitter.emit(ADDU, T2, T2, T0);
+        }
+
+        // 额外右移
+        if (magic.shift() != 0) {
+            emitter.emit(SRA, T2, T2, new MipsImm(magic.shift()));
+        }
+
+        // 将向下取整修正为向零取整
+        emitter.emit(SRL, T1, T2, new MipsImm(31));
+        emitter.emit(ADDU, T2, T2, T1);
+
+        if (remainder) {
+            // r = x - q * |divisor|
+            emitter.emit(LI, T1, new MipsImm(magnitude));
+            emitter.emit(MUL, T1, T2, T1);
+            emitter.emit(SUBU, T2, T0, T1);
+        }
+        else if (divisor < 0) {
+            // 除数为负数，商取反
+            emitter.emit(SUBU, T2, ZERO, T2);
+        }
+    }
+
+
 
 
     private boolean isPowerOfTwo(long value) {
