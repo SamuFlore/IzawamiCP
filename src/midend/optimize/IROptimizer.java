@@ -9,7 +9,6 @@ import midend.optimize.pass.*;
 public class IROptimizer {
 
     public void run(IRModule module) {
-        // 第一阶段：所有函数统一转换为 SSA
         for (Function func : module.getFuncs()) {
             if (func.isDeclare()) {
                 continue;
@@ -19,8 +18,21 @@ public class IROptimizer {
             new Mem2Reg().run(func);
         }
 
+        // 内联前优化，缩小函数体
         optimizeSSA(module);
+
+        // 删除无用函数
+        new DeadFunctionElimination().run(module);
+
+        // 函数内联
+        if (new FunctionInliner().run(module)) {
+            optimizeSSA(module);
+        }
+
+        // 删除内联后不再使用的函数
+        new DeadFunctionElimination().run(module);
     }
+
 
     private void optimizeSSA(IRModule module) {
         ConstantFold constantFold = new ConstantFold();

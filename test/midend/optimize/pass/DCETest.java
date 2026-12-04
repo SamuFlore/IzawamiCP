@@ -60,7 +60,7 @@ public class DCETest {
         assertTrue(phi.hasUses());
         assertTrue(add.hasUses());
 
-        assertTrue(new DCE().run(function));
+        assertTrue(new DCE().run(function, ));
 
         // 两条死指令均被删除
         assertEquals(
@@ -78,6 +78,6 @@ public class DCETest {
         assertFalse(one.hasUses());
 
         // 再次执行不应产生变化
-        assertFalse(new DCE().run(function));
+        assertFalse(new DCE().run(function, ));
     }
 }

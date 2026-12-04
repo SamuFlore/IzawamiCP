@@ -108,4 +108,19 @@ public class BasicBlock extends Value {
         instr.detachFromParent();
         target.insertInstr(target.getInstructions().size() - 1, instr);
     }
+
+    /**
+     * 将 after 之后的全部指令移动到 target
+     */
+    public void moveTailTo(Instruction after, BasicBlock target) {
+        int start = instructions.indexOf(after) + 1;
+        List<Instruction> tail = new ArrayList<>(instructions.subList(start, instructions.size()));
+
+        instructions.subList(start, instructions.size()).clear();
+
+        for (Instruction instr : tail) {
+            instr.detachFromParent();
+            target.addInstr(instr);
+        }
+    }
 }
