@@ -1,5 +1,7 @@
 package backend.mips.layout;
 
+import backend.mips.operand.MipsReg;
+import backend.optimize.regalloc.RegisterAllocator;
 import midend.ir.BasicBlock;
 import midend.ir.Function;
 import midend.ir.instruction.AllocaInstr;
@@ -11,6 +13,7 @@ import midend.ir.value.Arg;
 import midend.ir.value.Value;
 
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
@@ -23,11 +26,15 @@ public class FramePlanner {
         this.typeLayout = typeLayout;
     }
 
+    public FrameLayout plan(Function func) {
+        return plan(func, Map.of());
+    }
+
     /**
      * @param func IR Function
      * @return 栈帧布局
      */
-    public FrameLayout plan(Function func) {
+    public FrameLayout plan(Function func, Map<Value, MipsReg> registers) {
         Map<AllocaInstr, StackObject> objects = new IdentityHashMap<>();
         Map<Value, StackSlot> slots = new IdentityHashMap<>();
 
@@ -62,8 +69,12 @@ public class FramePlanner {
 
         // 为形参分配 stackSlot
         for (Arg arg : func.getArgs()) {
-            // slots 固定为 1 word
-            offset = typeLayout.alignup(offset, MipsCallingConvention.WORD_SIZE);
+            if (registers.containsKey(arg)) {
+                continue;
+            }
+            offset = typeLayout.alignup(
+                    offset, MipsCallingConvention.WORD_SIZE
+            );
             slots.put(arg, new StackSlot(offset));
             offset += MipsCallingConvention.WORD_SIZE;
         }
@@ -72,7 +83,9 @@ public class FramePlanner {
         for (BasicBlock block : func.getBasicBlocks()) {
             for (Instruction instr : block.getInstructions()) {
                 // alloca 或 void 类型的指令不产生临时值
-                if (instr instanceof AllocaInstr || instr.getType().equals(IRTypes.VOID)) {
+                if (instr instanceof AllocaInstr
+                        || instr.getType().equals(IRTypes.VOID)
+                        || registers.containsKey(instr)) {
                     continue;
                 }
                 offset = typeLayout.alignup(offset, MipsCallingConvention.WORD_SIZE);
@@ -82,12 +95,34 @@ public class FramePlanner {
         }
 
         // 保存调用者的 $fp, $ra 然后对齐栈帧
+
+        Map<MipsReg, Long> savedRegisterOffsets = new LinkedHashMap<>();
+
+        // 只保存当前函数实际使用到的 S 寄存器
+        // main 不需要返回调用者，因此不需要保存
+        if (!func.getName().equals("main")) {
+            for (MipsReg reg : RegisterAllocator.CALLEE_SAVED) {
+                if (registers.containsValue(reg)) {
+                    offset = typeLayout.alignup(offset, MipsCallingConvention.WORD_SIZE);
+
+                    savedRegisterOffsets.put(reg, offset);
+
+                    offset += MipsCallingConvention.WORD_SIZE;
+                }
+            }
+        }
+
         long needRegSize = 2L * MipsCallingConvention.WORD_SIZE;
+
         long frameSize = typeLayout.alignup(offset + needRegSize, MipsCallingConvention.STACK_ALIGNMENT);
 
         long fpOffset = frameSize - needRegSize;
         long raOffset = fpOffset + MipsCallingConvention.WORD_SIZE;
 
-        return new FrameLayout(objects, slots, outgoingSize, fpOffset, raOffset, frameSize);
+        return new FrameLayout(
+                objects, slots,
+                outgoingSize, fpOffset, raOffset, frameSize,
+                registers, savedRegisterOffsets
+        );
     }
 }

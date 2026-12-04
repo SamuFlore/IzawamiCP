@@ -11,10 +11,13 @@ import backend.mips.operand.MipsLabelOp;
 import backend.mips.operand.MipsReg;
 import backend.mips.value.StackValueAccess;
 import backend.mips.value.ValueAccess;
+import backend.optimize.regalloc.RegisterAllocator;
+import config.CPConfig;
 import midend.ir.BasicBlock;
 import midend.ir.Function;
 import midend.ir.instruction.*;
 import midend.ir.value.Arg;
+import midend.ir.value.Value;
 
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -41,7 +44,11 @@ public class MipsFunctionGenerator {
         if (func.isDeclare()) {
             return; // 内建函数
         }
-        FrameLayout frame = framePlanner.plan(func);
+        Map<Value, MipsReg> registers = CPConfig.ENABLE_REG_ALLOC
+                        ? new RegisterAllocator().allocate(func)
+                        : Map.of();
+
+        FrameLayout frame = framePlanner.plan(func, registers);
         ValueAccess values = new StackValueAccess(frame, emitter);
         PhiCopyGenerator phiCopies = new PhiCopyGenerator(values);
         MipsInstructionGenerator instrGenerator = new MipsInstructionGenerator(emitter, values);
@@ -103,6 +110,7 @@ public class MipsFunctionGenerator {
     /**
      * 分配栈帧 - 保存 ra, 旧 fp - 建立新 fp
      */
+
     private void genPrologue(FrameLayout frame) {
         emitter.emitCalAddr(SP, SP, -frame.getFrameSize());
 
@@ -110,6 +118,9 @@ public class MipsFunctionGenerator {
 
         emitter.emitStore(SW, FP, SP, frame.getFpOffset());
 
+        for (var entry : frame.getSavedRegisterOffsets().entrySet()) {
+            emitter.emitStore(SW, entry.getKey(), SP, entry.getValue());
+        }
         emitter.emit(MOVE, FP, SP);
     }
 
@@ -134,14 +145,22 @@ public class MipsFunctionGenerator {
     /**
      * LLVM IR br -> MIPS j / bne
      */
-    private void genBranch(BranchInstr instr, Map<BasicBlock, String> labels, ValueAccess values, PhiCopyGenerator phiCopies) {
+
+    private void genBranch(
+            BranchInstr instr,
+            Map<BasicBlock, String> labels,
+            ValueAccess values,
+            PhiCopyGenerator phiCopies
+    ) {
         BasicBlock from = instr.getParent();
 
-        // 无条件跳转
         if (!instr.isConditional()) {
             BasicBlock target = instr.getTarget();
+
             phiCopies.generate(from, target);
+
             emitter.emit(J, new MipsLabelOp(labels.get(target)));
+
             return;
         }
 
@@ -151,22 +170,19 @@ public class MipsFunctionGenerator {
         String trueLabel = labels.get(trueBlock);
         String falseLabel = labels.get(falseBlock);
 
-        values.loadValue(instr.getCond(), T0);
+        MipsReg cond = values.readRegister(instr.getCond(), T0);
 
-        // true 路径没有 Phi，可以直接跳转
-        if (!phiCopies.hasPhi(trueBlock)) {
-            emitter.emit(BNE, T0, ZERO, new MipsLabelOp(trueLabel));
-
+        // true 边无需 Phi 复制
+        if (!phiCopies.hasCopies(from, trueBlock)) {
+            emitter.emit(BNE, cond, ZERO, new MipsLabelOp(trueLabel));
             phiCopies.generate(from, falseBlock);
-
             emitter.emit(J, new MipsLabelOp(falseLabel));
             return;
         }
 
-        // true 路径需要执行 Phi 复制
         String edgeLabel = labels.get(from) + "_phi_true";
 
-        emitter.emit(BNE, T0, ZERO, new MipsLabelOp(edgeLabel));
+        emitter.emit(BNE, cond, ZERO, new MipsLabelOp(edgeLabel));
 
         // false edge
         phiCopies.generate(from, falseBlock);
@@ -174,10 +190,10 @@ public class MipsFunctionGenerator {
 
         // true edge
         module.addText(new MipsLabel(edgeLabel));
-
         phiCopies.generate(from, trueBlock);
         emitter.emit(J, new MipsLabelOp(trueLabel));
     }
+
     /**
      * 返回值放 v0，跳 exitLabel
      */
@@ -188,29 +204,28 @@ public class MipsFunctionGenerator {
         emitter.emit(J, new MipsLabelOp(exitLabel));
     }
 
+
     private void genEpilogue(FrameLayout frame, boolean isMain) {
         if (isMain) {
-            // exit program
-            // li v0, 10
-            // syscall
             emitter.emit(LI, V0, new MipsImm(10));
             emitter.emit(SYSCALL);
         }
         else {
-            // 恢复返回地址
+            // 恢复 S 寄存器
+            for (var entry : frame.getSavedRegisterOffsets().entrySet()) {
+                emitter.emitLoad(LW, entry.getKey(), FP, entry.getValue());
+            }
+
             emitter.emitLoad(LW, RA, FP, frame.getRaOffset());
 
-            // 先取出旧 $fp
             emitter.emitLoad(LW, T8, FP, frame.getFpOffset());
 
-            // 释放当前栈帧
             emitter.emitCalAddr(SP, FP, frame.getFrameSize());
 
-            // 恢复调用者的 $fp
             emitter.emit(MOVE, FP, T8);
 
-            // jr ra
             emitter.emit(JR, RA);
         }
     }
+
 }

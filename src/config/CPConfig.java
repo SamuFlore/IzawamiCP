@@ -24,6 +24,11 @@ public final class CPConfig {
 
     // 输出中间代码？
     public static final boolean OUTPUT_IR = true;
+    // 开启寄存器分配优化？
+    public static final boolean ENABLE_REG_ALLOC =
+            Boolean.parseBoolean(
+                    System.getProperty("optim.regalloc", Boolean.toString(ENABLE_MIPS_GEN_OPTIM))
+            );
 
     private CPConfig() {}
 }

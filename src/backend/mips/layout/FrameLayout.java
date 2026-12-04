@@ -1,9 +1,11 @@
 package backend.mips.layout;
 
+import backend.mips.operand.MipsReg;
 import midend.ir.instruction.AllocaInstr;
 import midend.ir.value.Value;
 
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
@@ -12,6 +14,8 @@ import java.util.Map;
 public class FrameLayout {
     private Map<AllocaInstr, StackObject> objects;
     private Map<Value, StackSlot> slots;
+    private Map<Value, MipsReg> registers;
+    private Map<MipsReg, Long> savedRegisterOffsets;
 
     /**
      * 调用其他函数时需要的最大传参空间大小
@@ -32,6 +36,7 @@ public class FrameLayout {
      */
     private long frameSize;
 
+
     public FrameLayout(
             Map<AllocaInstr, StackObject> objects,
             Map<Value, StackSlot> slots,
@@ -40,13 +45,35 @@ public class FrameLayout {
             long raOffset,
             long frameSize
     ) {
+        this(
+                objects, slots,
+                outgoingArgSize, fpOffset, raOffset, frameSize,
+                Map.of(), Map.of()
+        );
+    }
+
+    public FrameLayout(
+            Map<AllocaInstr, StackObject> objects,
+            Map<Value, StackSlot> slots,
+            long outgoingArgSize,
+            long fpOffset,
+            long raOffset,
+            long frameSize,
+            Map<Value, MipsReg> registers,
+            Map<MipsReg, Long> savedRegisterOffsets
+    ) {
         this.objects = new IdentityHashMap<>(objects);
         this.slots = new IdentityHashMap<>(slots);
+
         this.outgoingArgSize = outgoingArgSize;
         this.fpOffset = fpOffset;
         this.raOffset = raOffset;
         this.frameSize = frameSize;
+
+        this.registers = new IdentityHashMap<>(registers);
+        this.savedRegisterOffsets = new LinkedHashMap<>(savedRegisterOffsets);
     }
+
 
     /**
      * @return alloca 指令
@@ -82,5 +109,13 @@ public class FrameLayout {
      */
     public long getInputStackArgOffset(int index) {
         return frameSize + MipsCallingConvention.stackArgOffset(index);
+    }
+
+    public MipsReg getRegister(Value value) {
+        return registers.get(value);
+    }
+
+    public Map<MipsReg, Long> getSavedRegisterOffsets() {
+        return savedRegisterOffsets;
     }
 }

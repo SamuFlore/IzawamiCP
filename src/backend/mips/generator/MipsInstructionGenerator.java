@@ -69,111 +69,156 @@ public class MipsInstructionGenerator {
     }
 
 
+
     private void genBinary(BinaryInstr instr) {
-        if (CPConfig.ENABLE_MIPS_GEN_OPTIM && constArithmetic.tryOptimize(instr)) {
-            return; // 能优化则直接结束
+        if (CPConfig.ENABLE_MIPS_GEN_OPTIM
+                && constArithmetic.tryOptimize(instr)) {
+            return;
         }
-        values.loadValue(instr.getOperand1(), T0);
-        values.loadValue(instr.getOperand2(), T1);
+
+        MipsReg lhs = values.readRegister(instr.getOperand1(), T0);
+
+        MipsReg dst = resultRegister(instr, T2);
+
+        // 普通常量加减法使用 ADDIU
+        if (CPConfig.ENABLE_MIPS_GEN_OPTIM
+                && instr.getType().equals(IRTypes.I32)
+                && instr.getOperand2() instanceof ConstInt c
+                && (instr.getOp() == BinaryOp.ADD
+                || instr.getOp() == BinaryOp.SUB)) {
+
+            long imm = (int) c.getValue();
+
+            if (instr.getOp() == BinaryOp.SUB) {
+                imm = -imm;
+            }
+
+            if (imm >= Short.MIN_VALUE && imm <= Short.MAX_VALUE) {
+                emitter.emit(ADDIU, dst, lhs, new MipsImm((int) imm));
+                values.storeValue(instr, dst);
+                return;
+            }
+        }
+
+        MipsReg rhs = values.readRegister(instr.getOperand2(), T1);
+
         switch (instr.getOp()) {
-            case ADD -> emitter.emit(ADDU, T2, T0, T1);
-            case SUB -> emitter.emit(SUBU, T2, T0, T1);
-            case MUL -> emitter.emit(MUL, T2, T0, T1); // 不是 mult
+            case ADD -> emitter.emit(ADDU, dst, lhs, rhs);
+            case SUB -> emitter.emit(SUBU, dst, lhs, rhs);
+            case MUL -> emitter.emit(MUL, dst, lhs, rhs);
+
             case SDIV -> {
-                emitter.emit(DIV, T0, T1);
-                emitter.emit(MFLO, T2);
+                emitter.emit(DIV, lhs, rhs);
+                emitter.emit(MFLO, dst);
             }
+
             case UDIV -> {
-                emitter.emit(DIVU, T0, T1);
-                emitter.emit(MFLO, T2);
+                emitter.emit(DIVU, lhs, rhs);
+                emitter.emit(MFLO, dst);
             }
+
             case SREM -> {
-                emitter.emit(DIV, T0, T1);
-                emitter.emit(MFHI, T2);
+                emitter.emit(DIV, lhs, rhs);
+                emitter.emit(MFHI, dst);
             }
+
             case UREM -> {
-                emitter.emit(DIVU, T0, T1);
-                emitter.emit(MFHI, T2);
+                emitter.emit(DIVU, lhs, rhs);
+                emitter.emit(MFHI, dst);
             }
         }
-        values.storeValue(instr, T2);
+        values.storeValue(instr, dst);
     }
 
+
+
     private void genICmp(ICmpInstr instr) {
-        values.loadValue(instr.getOperand1(), T0);
-        values.loadValue(instr.getOperand2(), T1);
+        MipsReg lhs = values.readRegister(
+                instr.getOperand1(), T0
+        );
+
+        MipsReg rhs = values.readRegister(
+                instr.getOperand2(), T1
+        );
+
+        MipsReg dst = resultRegister(instr, T2);
 
         switch (instr.getPredicate()) {
             case EQ -> {
-                emitter.emit(XOR, T2, T0, T1);
-                emitter.emit(SLTIU, T2, T2, new MipsImm(1));
+                emitter.emit(XOR, dst, lhs, rhs);
+                emitter.emit(
+                        SLTIU, dst, dst, new MipsImm(1)
+                );
             }
+
             case NE -> {
-                emitter.emit(XOR, T2, T0, T1);
-                emitter.emit(SLTU, T2, ZERO, T2);
+                emitter.emit(XOR, dst, lhs, rhs);
+                emitter.emit(SLTU, dst, ZERO, dst);
             }
 
-            case SLT -> emitter.emit(SLT, T2, T0, T1);
-            case SGT -> emitter.emit(SLT, T2, T1, T0);
+            case SLT -> emitter.emit(SLT, dst, lhs, rhs);
+            case SGT -> emitter.emit(SLT, dst, rhs, lhs);
+
             case SLE -> {
-                emitter.emit(SLT, T2, T1, T0);
-                invertBoolean();
-            }
-            case SGE -> {
-                emitter.emit(SLT, T2, T0, T1);
-                invertBoolean();
+                emitter.emit(SLT, dst, rhs, lhs);
+                invertBoolean(dst);
             }
 
-            case ULT -> emitter.emit(SLTU, T2, T0, T1);
-            case UGT -> emitter.emit(SLTU, T2, T1, T0);
-            case ULE -> {
-                emitter.emit(SLTU, T2, T1, T0);
-                invertBoolean();
+            case SGE -> {
+                emitter.emit(SLT, dst, lhs, rhs);
+                invertBoolean(dst);
             }
+
+            case ULT -> emitter.emit(SLTU, dst, lhs, rhs);
+            case UGT -> emitter.emit(SLTU, dst, rhs, lhs);
+
+            case ULE -> {
+                emitter.emit(SLTU, dst, rhs, lhs);
+                invertBoolean(dst);
+            }
+
             case UGE -> {
-                emitter.emit(SLTU, T2, T0, T1);
-                invertBoolean();
+                emitter.emit(SLTU, dst, lhs, rhs);
+                invertBoolean(dst);
             }
         }
-        values.storeValue(instr, T2);
+        values.storeValue(instr, dst);
     }
 
     private void genCast(CastInstr instr) {
-        values.loadValue(instr.getOperand(), T0);
-        values.storeValue(instr, T0);
+        MipsReg src = values.readRegister(instr.getOperand(), T0);
+        values.storeValue(instr, src);
     }
+
 
     private void genLoad(LoadInstr instr) {
-        values.loadValue(instr.getPointer(), T0); // addr
+        MipsReg addr = values.readRegister(instr.getPointer(), T0);
+
+        MipsReg dst = resultRegister(instr, T1);
+
         IRType type = instr.getType();
-        MipsOpcode opcode = null;
 
-        if (type.equals(IRTypes.I1) || type.equals(IRTypes.I8)) {
-            opcode = LBU; // boolean or char
-        }
-        else if (type.equals(IRTypes.I32) || type instanceof PointerType){
-            opcode = LW;
-        }
+        MipsOpcode opcode = type.equals(IRTypes.I1) || type.equals(IRTypes.I8)
+                ? LBU
+                : LW;
 
-        emitter.emitLoad(opcode, T1, T0, 0);
-        values.storeValue(instr, T1);
+        emitter.emitLoad(opcode, dst, addr, 0);
+        values.storeValue(instr, dst);
     }
 
+
     private void genStore(StoreInstr instr) {
-        values.loadValue(instr.getValue(), T0); // value
-        values.loadValue(instr.getPointer(), T1); // addr
+        MipsReg src = values.readRegister(instr.getValue(), T0);
+
+        MipsReg addr = values.readRegister(instr.getPointer(), T1);
 
         IRType type = instr.getValue().getType();
-        MipsOpcode opcode = null;
 
-        if (type.equals(IRTypes.I1) || type.equals(IRTypes.I8)) {
-            opcode = SB;
-        }
-        else if (type.equals(IRTypes.I32) || type instanceof PointerType) {
-            opcode = SW;
-        }
+        MipsOpcode opcode = type.equals(IRTypes.I1) || type.equals(IRTypes.I8)
+                ? SB
+                : SW;
 
-        emitter.emitStore(opcode, T0, T1, 0);
+        emitter.emitStore(opcode, src, addr, 0);
     }
 
     private void genGEP(GEPInstr instr) {
@@ -254,11 +299,17 @@ public class MipsInstructionGenerator {
     }
 
     // HELPER //
-    private void invertBoolean() {
-        emitter.emit(XORI, T2, T2, new MipsImm(1));
+    private void invertBoolean(MipsReg reg) {
+        emitter.emit(XORI, reg, reg, new MipsImm(1));
     }
+
 
     private boolean isPowerOfTwo(long value) {
         return value > 0 && (value & (value - 1)) == 0;
+    }
+
+    private MipsReg resultRegister(Instruction instr, MipsReg fallback) {
+        MipsReg reg = values.getRegister(instr);
+        return reg != null ? reg : fallback;
     }
 }

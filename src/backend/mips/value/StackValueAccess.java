@@ -24,6 +24,14 @@ public class StackValueAccess implements ValueAccess {
 
     @Override
     public void loadValue(Value value, MipsReg dst) {
+        MipsReg reg = getRegister(value);
+        if (reg != null) {
+            if (reg != dst) {
+                emitter.emit(MipsOpcode.MOVE, dst, reg);
+            }
+            return;
+        }
+
         // li dst, imm
         if (value instanceof ConstInt constant) {
             emitter.emit(MipsOpcode.LI, dst, new MipsImm(constantValue(constant)));
@@ -43,14 +51,36 @@ public class StackValueAccess implements ValueAccess {
         }
     }
 
+
     @Override
     public void storeValue(Value value, MipsReg src) {
-        if (value.getType().equals(IRTypes.I1)) {
-            emitter.emit(MipsOpcode.ANDI, src, src, new MipsImm(1));
+        MipsReg reg = getRegister(value);
+
+        boolean isI1 = value.getType().equals(IRTypes.I1);
+        boolean isI8 = value.getType().equals(IRTypes.I8);
+
+        // 已分配物理寄存器
+        if (reg != null) {
+            if (isI1 || isI8) {
+                emitter.emit(MipsOpcode.ANDI, reg, src, new MipsImm(isI1 ? 1 : 255));
+            }
+            else if (reg != src) {
+                emitter.emit(MipsOpcode.MOVE, reg, src);
+            }
+            return;
         }
-        else if (value.getType().equals(IRTypes.I8)) {
-            emitter.emit(MipsOpcode.ANDI, src, src, new MipsImm(255)
-            );
+
+        // 未分配物理寄存器，写入栈槽
+        if (isI1 || isI8) {
+            // 可以覆盖计算用的临时寄存器，
+            // 但不能覆盖其他活跃 Value 所在寄存器
+            MipsReg temp = switch (src) {
+                case T0, T1, T2 -> src;
+                default -> MipsReg.T2;
+            };
+
+            emitter.emit(MipsOpcode.ANDI, temp, src, new MipsImm(isI1 ? 1 : 255));
+            src = temp;
         }
 
         long offset = frame.getSlot(value).getOffset();
@@ -75,5 +105,10 @@ public class StackValueAccess implements ValueAccess {
         }
 
         return value;
+    }
+
+    @Override
+    public MipsReg getRegister(Value value) {
+        return frame.getRegister(value);
     }
 }
