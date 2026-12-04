@@ -99,4 +99,13 @@ public class BasicBlock extends Value {
 
         instructions.clear();
     }
+
+    /**
+     * 将指令移动到目标基本块的终结指令之前
+     */
+    public void moveInstrBeforeTerminator(Instruction instr, BasicBlock target) {
+        instructions.remove(instr);
+        instr.detachFromParent();
+        target.insertInstr(target.getInstructions().size() - 1, instr);
+    }
 }

@@ -5,11 +5,13 @@ import midend.ir.BasicBlock;
 import midend.ir.Function;
 import midend.ir.instruction.*;
 import midend.ir.type.IRType;
+import midend.ir.type.IRTypes;
 import midend.ir.type.IntegerType;
 import midend.ir.value.ConstInt;
 import midend.ir.value.Value;
 import midend.optimize.analysis.CFG;
 import midend.optimize.analysis.DominatorTree;
+import midend.optimize.analysis.FunctionEffects;
 
 import java.util.*;
 
@@ -19,14 +21,13 @@ import java.util.*;
 public class GVN {
 
     private record ExprKey(Object op, IRType type, List<Value> operands) {}
-
     private DominatorTree tree;
-
     private final Map<ExprKey, Instruction> available = new HashMap<>();
-
     private boolean modified;
+    private FunctionEffects effects;
 
-    public boolean run(Function function) {
+    public boolean run(Function function, FunctionEffects effects) {
+        this.effects = effects;
         tree = new DominatorTree(new CFG(function));
 
         available.clear();
@@ -36,6 +37,7 @@ public class GVN {
 
         return modified;
     }
+
 
     private void visit(BasicBlock block) {
         List<ExprKey> inserted = new ArrayList<>();
@@ -97,6 +99,12 @@ public class GVN {
         }
         else if (instr instanceof GEPInstr) {
             op = GEPInstr.class;
+        }
+        else if (instr instanceof CallInstr call) {
+            if (!effects.isPure(call.getCallee()) || call.getType().equals(IRTypes.VOID)) {
+                return null;
+            }
+            op = CallInstr.class;
         }
         else {
             return null;

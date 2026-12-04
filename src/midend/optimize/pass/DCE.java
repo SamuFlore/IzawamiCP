@@ -5,22 +5,23 @@ import midend.ir.BasicBlock;
 import midend.ir.Function;
 import midend.ir.instruction.*;
 import midend.ir.value.Value;
+import midend.optimize.analysis.FunctionEffects;
 
 import java.util.*;
 
 /**
- * Dead Code Elimination
+ * 死代码清除
  */
 public class DCE {
 
-    public boolean run(Function function) {
+    public boolean run(Function function, FunctionEffects effects) {
         Set<Instruction> live = new HashSet<>();
         Deque<Instruction> queue = new ArrayDeque<>();
 
         // 1. 标记必须保留的指令
         for (BasicBlock block : function.getBasicBlocks()) {
             for (Instruction instr : block.getInstructions()) {
-                if (isEssential(instr)) {
+                if (isEssential(instr, effects))  {
                     live.add(instr);
                     queue.addLast(instr);
                 }
@@ -62,9 +63,11 @@ public class DCE {
         return !dead.isEmpty();
     }
 
-    private boolean isEssential(Instruction instr) {
-        return instr.isTerminator()
-                || instr instanceof StoreInstr
-                || instr instanceof CallInstr;
+    private boolean isEssential(Instruction instr, FunctionEffects effects) {
+        if (instr instanceof CallInstr call) {
+            return !effects.isSpeculatable(call.getCallee());
+        }
+
+        return instr.isTerminator() || instr instanceof StoreInstr;
     }
 }

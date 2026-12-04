@@ -3,41 +3,49 @@ package midend.optimize;
 
 import midend.ir.Function;
 import midend.ir.IRModule;
+import midend.optimize.analysis.FunctionEffects;
 import midend.optimize.pass.*;
 
-/**
- * MidEnd 优化，针对 LLVM IR
- */
 public class IROptimizer {
 
     public void run(IRModule module) {
+        // 第一阶段：所有函数统一转换为 SSA
         for (Function func : module.getFuncs()) {
             if (func.isDeclare()) {
                 continue;
             }
 
-            // SSA 转换只需要执行一次
             new RemoveUnreachableBlocks().run(func);
             new Mem2Reg().run(func);
-
-            optimizeSSA(func);
         }
+
+        optimizeSSA(module);
     }
 
-    private void optimizeSSA(Function func) {
+    private void optimizeSSA(IRModule module) {
         ConstantFold constantFold = new ConstantFold();
         SimplifyCFG simplifyCFG = new SimplifyCFG();
         GVN gvn = new GVN();
         DCE dce = new DCE();
+        LICM licm = new LICM();
 
         boolean changed;
-
         do {
-            changed = constantFold.run(func);
-            changed |= simplifyCFG.run(func);
-            changed |= gvn.run(func);
-            changed |= dce.run(func);
+            changed = false;
 
+            FunctionEffects effects = new FunctionEffects(module);
+
+            for (Function func : module.getFuncs()) {
+                if (func.isDeclare()) {
+                    continue;
+                }
+
+                changed |= constantFold.run(func);
+                changed |= simplifyCFG.run(func);
+                changed |= gvn.run(func, effects);
+                changed |= dce.run(func, effects);
+                changed |= licm.run(func, effects);
+            }
         } while (changed);
     }
 }
