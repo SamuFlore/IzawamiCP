@@ -1,7 +1,6 @@
 package backend.mips.generator;
 
 import backend.mips.MipsModule;
-import backend.mips.instruction.MipsGlobal;
 import backend.mips.instruction.MipsLabel;
 import backend.mips.layout.FrameLayout;
 import backend.mips.layout.FramePlanner;
@@ -9,7 +8,7 @@ import backend.mips.layout.MipsCallingConvention;
 import backend.mips.operand.MipsImm;
 import backend.mips.operand.MipsLabelOp;
 import backend.mips.operand.MipsReg;
-import backend.mips.value.StackValueAccess;
+import backend.mips.value.MipsValueAccess;
 import backend.mips.value.ValueAccess;
 import backend.optimize.regalloc.RegisterAllocator;
 import config.CPConfig;
@@ -49,7 +48,7 @@ public class MipsFunctionGenerator {
                         : Map.of();
 
         FrameLayout frame = framePlanner.plan(func, registers);
-        ValueAccess values = new StackValueAccess(frame, emitter);
+        ValueAccess values = new MipsValueAccess(frame, emitter);
         PhiCopyGenerator phiCopies = new PhiCopyGenerator(values);
         MipsInstructionGenerator instrGenerator = new MipsInstructionGenerator(emitter, values);
         MipsCallGenerator callGenerator = new MipsCallGenerator(emitter, values);

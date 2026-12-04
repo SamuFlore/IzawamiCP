@@ -4,7 +4,7 @@ package backend.mips.generator;
 import backend.mips.MipsModule;
 import backend.mips.layout.FrameLayout;
 import backend.mips.printer.MipsPrinter;
-import backend.mips.value.StackValueAccess;
+import backend.mips.value.MipsValueAccess;
 import midend.ir.BasicBlock;
 import midend.ir.instruction.PhiInstr;
 import midend.ir.type.IRTypes;
@@ -52,8 +52,8 @@ public class PhiCopyGeneratorTest {
 
         MipsModule module = new MipsModule();
 
-        StackValueAccess access =
-                new StackValueAccess(
+        MipsValueAccess access =
+                new MipsValueAccess(
                         frame,
                         new MipsEmitter(module)
                 );

@@ -2,11 +2,10 @@
 package backend.mips.generator;
 
 import backend.mips.MipsModule;
-import backend.mips.instruction.MipsOpcode;
 import backend.mips.layout.*;
 import backend.mips.operand.MipsReg;
 import backend.mips.printer.MipsPrinter;
-import backend.mips.value.StackValueAccess;
+import backend.mips.value.MipsValueAccess;
 import backend.mips.value.ValueAccess;
 
 import midend.ir.BasicBlock;
@@ -392,7 +391,7 @@ public class MipsInstructionGeneratorTest {
         MipsModule module = new MipsModule();
         MipsEmitter emitter = new MipsEmitter(module);
 
-        StackValueAccess access = new StackValueAccess(
+        MipsValueAccess access = new MipsValueAccess(
                 frame, emitter
         );
 
@@ -430,8 +429,8 @@ public class MipsInstructionGeneratorTest {
                 0, 0, 4, 8
         );
 
-        StackValueAccess access =
-                new StackValueAccess(frame, emitter);
+        MipsValueAccess access =
+                new MipsValueAccess(frame, emitter);
 
         access.loadValue(global, MipsReg.T0);
 
@@ -483,7 +482,7 @@ public class MipsInstructionGeneratorTest {
         MipsModule module = new MipsModule();
         MipsEmitter emitter = new MipsEmitter(module);
 
-        ValueAccess values = new StackValueAccess(
+        ValueAccess values = new MipsValueAccess(
                 frame, emitter
         );
 

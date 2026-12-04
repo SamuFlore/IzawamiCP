@@ -13,11 +13,11 @@ import midend.ir.type.IRTypes;
 import midend.ir.value.ConstInt;
 import midend.ir.value.Value;
 
-public class StackValueAccess implements ValueAccess {
+public class MipsValueAccess implements ValueAccess {
     private FrameLayout frame;
     private MipsEmitter emitter;
 
-    public StackValueAccess(FrameLayout frame, MipsEmitter emitter) {
+    public MipsValueAccess(FrameLayout frame, MipsEmitter emitter) {
         this.frame = frame;
         this.emitter = emitter;
     }

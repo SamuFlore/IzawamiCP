@@ -26,10 +26,6 @@ public class FramePlanner {
         this.typeLayout = typeLayout;
     }
 
-    public FrameLayout plan(Function func) {
-        return plan(func, Map.of());
-    }
-
     /**
      * @param func IR Function
      * @return 栈帧布局
@@ -121,7 +117,7 @@ public class FramePlanner {
 
         return new FrameLayout(
                 objects, slots,
-                outgoingSize, fpOffset, raOffset, frameSize,
+                 fpOffset, raOffset, frameSize,
                 registers, savedRegisterOffsets
         );
     }

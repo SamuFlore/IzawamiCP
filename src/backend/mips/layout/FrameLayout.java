@@ -17,10 +17,6 @@ public class FrameLayout {
     private Map<Value, MipsReg> registers;
     private Map<MipsReg, Long> savedRegisterOffsets;
 
-    /**
-     * 调用其他函数时需要的最大传参空间大小
-     */
-    private long outgoingArgSize;
 
     /**
      * 调用此函数的函数，其 $fp 相对于当前 $fp 的偏移
@@ -40,22 +36,6 @@ public class FrameLayout {
     public FrameLayout(
             Map<AllocaInstr, StackObject> objects,
             Map<Value, StackSlot> slots,
-            long outgoingArgSize,
-            long fpOffset,
-            long raOffset,
-            long frameSize
-    ) {
-        this(
-                objects, slots,
-                outgoingArgSize, fpOffset, raOffset, frameSize,
-                Map.of(), Map.of()
-        );
-    }
-
-    public FrameLayout(
-            Map<AllocaInstr, StackObject> objects,
-            Map<Value, StackSlot> slots,
-            long outgoingArgSize,
             long fpOffset,
             long raOffset,
             long frameSize,
@@ -65,7 +45,6 @@ public class FrameLayout {
         this.objects = new IdentityHashMap<>(objects);
         this.slots = new IdentityHashMap<>(slots);
 
-        this.outgoingArgSize = outgoingArgSize;
         this.fpOffset = fpOffset;
         this.raOffset = raOffset;
         this.frameSize = frameSize;
@@ -87,9 +66,6 @@ public class FrameLayout {
      */
     public StackSlot getSlot(Value value) {
         return slots.get(value);
-    }
-    public long getOutgoingArgSize() {
-        return outgoingArgSize;
     }
 
     public long getFpOffset() {
