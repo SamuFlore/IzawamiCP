@@ -131,4 +131,16 @@ public abstract class Instruction extends Value {
         parent.removeInstr(this);
     }
 
+    /**
+     * 清除指令对所有操作数的引用
+     */
+    public void dropAllReferences() {
+        if (parent != null) {
+            for (int i = 0; i < operands.size(); i++) {
+                operands.get(i).removeUse(new Use(this, i));
+            }
+        }
+        operands.clear();
+    }
+
 }
