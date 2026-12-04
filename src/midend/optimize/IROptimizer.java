@@ -42,6 +42,7 @@ public class IROptimizer {
         MemoryOptimization memory = new MemoryOptimization();
         StrengthReduction strength = new StrengthReduction();
         LoopUnroll unroll = new LoopUnroll();
+        SimplifyCountedLoops countedLoops = new SimplifyCountedLoops();
 
         boolean changed;
 
@@ -71,7 +72,7 @@ public class IROptimizer {
                 changed |= dce.run(func, effects);
                 changed |= licm.run(func, effects);
 
-                if (unroll.run(func)) {
+                if ((CPConfig.ENABLE_COUNTED_LOOPS && countedLoops.run(func)) || unroll.run(func)) {
                     changed = true;
                 }
                 else {

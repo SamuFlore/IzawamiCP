@@ -1,6 +1,7 @@
 
 package midend.optimize.pass;
 
+import config.CPConfig;
 import midend.ir.BasicBlock;
 import midend.ir.Function;
 import midend.ir.instruction.*;
@@ -147,7 +148,47 @@ public class ConstantFold {
             return new ConstInt(IRTypes.I1, result ? 1 : 0);
         }
 
+        if (CPConfig.ENABLE_BOOL_COMPARE) {
+            if (lhs instanceof CastInstr cast && rhs instanceof ConstInt bound) {
+                return simplifyBoolCompare(instr, cast, instr.getPredicate(), bound);
+            }
+            if (rhs instanceof CastInstr cast && lhs instanceof ConstInt bound) {
+                return simplifyBoolCompare(instr, cast, instr.getPredicate().swap(), bound);
+            }
+        }
         return null;
+    }
+
+    private Value simplifyBoolCompare(ICmpInstr instr, CastInstr cast, ICmpPredicate pred,
+                                     ConstInt bound) {
+        Value bit = cast.getOperand();
+        if (cast.getOp() != CastOp.ZEXT || !bit.getType().equals(IRTypes.I1)) {
+            return null;
+        }
+
+        // 扩展后的布尔值只有 0 和 1。分别求值即可确定常量、原值或反值。
+        IntegerType type = (IntegerType) bound.getType();
+        ConstInt onZero = foldICmp(pred, new ConstInt(type, 0), bound);
+        ConstInt onOne = foldICmp(pred, new ConstInt(type, 1), bound);
+        if (onZero.equals(onOne)) {
+            return onZero;
+        }
+        if (onZero.getValue() == 0) {
+            return bit;
+        }
+
+        ICmpInstr inverse;
+        BasicBlock block = instr.getParent();
+        if (bit instanceof ICmpInstr cmp && cmp.getParent() == block && cmp.getUses().size() == 1
+                && cast.getUses().size() == 1) {
+            inverse = new ICmpInstr(cmp.getPredicate().negate(), cmp.getOperand1(),
+                    cmp.getOperand2(), instr.getName());
+        }
+        else {
+            inverse = new ICmpInstr(ICmpPredicate.EQ, bit, new ConstInt(IRTypes.I1, 0), instr.getName());
+        }
+        block.insertInstr(block.getInstructions().indexOf(instr), inverse);
+        return inverse;
     }
 
     static ConstInt foldICmp(ICmpPredicate predicate, ConstInt a, ConstInt b) {

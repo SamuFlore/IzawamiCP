@@ -36,5 +36,17 @@ public final class CPConfig {
     public static final boolean ENABLE_SCCP =
             Boolean.parseBoolean(System.getProperty("optim.sccp", "true"));
 
+    public static final boolean ENABLE_BOOL_COMPARE =
+            Boolean.parseBoolean(System.getProperty("optim.boolCompare", "true"));
+
+    public static final boolean ENABLE_COUNTED_LOOPS =
+            Boolean.parseBoolean(System.getProperty("optim.countedLoops", "true"));
+
+    public static final boolean ENABLE_MIPS_IMMEDIATES = ENABLE_MIPS_GEN_OPTIM
+            && Boolean.parseBoolean(System.getProperty("optim.mips.immediates", "true"));
+
+    public static final boolean ENABLE_MIPS_LAYOUT = ENABLE_MIPS_GEN_OPTIM
+            && Boolean.parseBoolean(System.getProperty("optim.mips.layout", "true"));
+
     private CPConfig() {}
 }

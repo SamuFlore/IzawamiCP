@@ -1,0 +1,8 @@
+int data[8193];
+
+int main() {
+    data[8191] = 71;
+    data[8192] = 82;
+    printf("%d %d\n", data[8191], data[8192]);
+    return 0;
+}

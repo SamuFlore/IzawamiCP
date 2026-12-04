@@ -1,0 +1,8 @@
+int main() {
+    int input = get_int();
+    char a = 210;
+    char b = input;
+    char data[3] = {255, input, 'A'};
+    printf("%d %d %d %d %d\n", (int)a, (int)b, (int)data[0], (int)data[1], (int)data[2]);
+    return 0;
+}

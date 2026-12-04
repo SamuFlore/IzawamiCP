@@ -1,0 +1,32 @@
+int advance(int depth, int start, int count) {
+    int n = 0;
+    int value = start;
+    while (n < count) {
+        if (depth > 0) {
+            value = advance(depth - 1, value, 2);
+        }
+        value = 131123 + value;
+        n = n + 1;
+    }
+    return value;
+}
+
+int main() {
+    int count = get_int();
+    char c = (char)get_int();
+    int result = 7;
+    int i = 0;
+    while (i < 12) {
+        result = advance(2, result, count);
+        result = result + 196613;
+        i = i + 1;
+    }
+    if (c < 'Z') {
+        result = result + 1;
+    }
+    if ('Z' < c) {
+        result = result + 2;
+    }
+    printf("%d\n", result);
+    return 0;
+}

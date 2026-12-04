@@ -1,0 +1,23 @@
+int main() {
+    int seed = get_int();
+    int j = 3000;
+    int sum = seed;
+    int count = seed;
+    while (j >= -3000) {
+        sum = sum - j;
+        count = count + 7;
+        j = j - 3;
+    }
+    int k = 2000;
+    int wrapped = 2147483630;
+    while (-2000 != k) {
+        wrapped = wrapped + k;
+        k = k - 2;
+    }
+    int z = 2147483600;
+    while (z >= 0) {
+        z = z + 1;
+    }
+    printf("%d %d %d %d %d %d\n", j, sum, count, k, wrapped, z);
+    return 0;
+}

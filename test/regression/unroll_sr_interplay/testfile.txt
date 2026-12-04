@@ -1,0 +1,21 @@
+int main() {
+    int fixed = 0;
+    int i = 0;
+
+    while (i < 4) {
+        fixed = fixed + i * 3;
+        i = i + 1;
+    }
+
+    int limit = get_int();
+    int dynamic = 0;
+    int j = 0;
+
+    while (j < limit) {
+        dynamic = dynamic + j * 3;
+        j = j + 1;
+    }
+
+    printf("%d\n", fixed + dynamic);
+    return 0;
+}

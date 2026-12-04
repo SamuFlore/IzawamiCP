@@ -4,6 +4,7 @@ import backend.mips.MipsModule;
 import backend.mips.instruction.*;
 import backend.mips.operand.MipsAddr;
 import backend.mips.operand.MipsLabelOp;
+import backend.mips.operand.MipsOperand;
 import backend.mips.operand.MipsReg;
 
 import java.util.ArrayList;
@@ -132,9 +133,16 @@ public class MipsOptimizer {
     private MipsInstruction tryInvertBr(List<MipsTextItem> items, int index) {
         MipsInstruction branch = (MipsInstruction) items.get(index);
 
-        MipsOpcode opcode = branch.getOpcode();
-
-        if (opcode != BEQ && opcode != BNE) {
+        MipsOpcode inverted = switch (branch.getOpcode()) {
+            case BEQ -> BNE;
+            case BNE -> BEQ;
+            case BLTZ -> BGEZ;
+            case BGEZ -> BLTZ;
+            case BGTZ -> BLEZ;
+            case BLEZ -> BGTZ;
+            default -> null;
+        };
+        if (inverted == null) {
             return null;
         }
 
@@ -148,7 +156,7 @@ public class MipsOptimizer {
             return null;
         }
 
-        MipsLabelOp branchTarget = (MipsLabelOp) branch.getOperands().get(2);
+        MipsLabelOp branchTarget = (MipsLabelOp) branch.getOperands().get(branch.getOperands().size() - 1);
         MipsLabelOp jumpTarget = (MipsLabelOp) jump.getOperands().get(0);
 
         // 判断条件分支目标是否紧跟在 j 后面
@@ -156,9 +164,9 @@ public class MipsOptimizer {
             return null;
         }
 
-        MipsOpcode inverted = opcode == BEQ ? BNE : BEQ;
-
-        return new MipsInstruction(inverted, branch.getOperands().get(0), branch.getOperands().get(1), jumpTarget);
+        MipsOperand[] operands = branch.getOperands().toArray(MipsOperand[]::new);
+        operands[operands.length - 1] = jumpTarget;
+        return new MipsInstruction(inverted, operands);
     }
 
 

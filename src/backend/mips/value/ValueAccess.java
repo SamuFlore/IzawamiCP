@@ -1,6 +1,7 @@
 package backend.mips.value;
 
 import backend.mips.operand.MipsReg;
+import midend.ir.type.IRTypes;
 import midend.ir.value.ConstInt;
 import midend.ir.value.Value;
 
@@ -25,7 +26,7 @@ public interface ValueAccess {
      * 否则加载到指定的临时寄存器。
      */
     default MipsReg readRegister(Value value, MipsReg fallback) {
-        if (value instanceof ConstInt constant && (int) constant.getValue() == 0) {
+        if (value instanceof ConstInt constant && constantRegisterValue(constant) == 0) {
             return ZERO;
         }
 
@@ -40,4 +41,15 @@ public interface ValueAccess {
     }
 
     void storeNormalizedValue(Value value, MipsReg src);
+
+    static int constantRegisterValue(ConstInt constant) {
+        int value = (int) constant.getValue();
+        if (constant.getType().equals(IRTypes.I1)) {
+            return value & 1;
+        }
+        if (constant.getType().equals(IRTypes.I8)) {
+            return value & 0xff;
+        }
+        return value;
+    }
 }

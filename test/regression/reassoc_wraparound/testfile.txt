@@ -1,0 +1,10 @@
+int main() {
+    char value = (char)get_int();
+    char base = (char)250;
+    char increment = (char)10;
+    char decrement = (char)5;
+    char result = value + base + increment - decrement;
+
+    printf("%d\n", (int)result);
+    return 0;
+}

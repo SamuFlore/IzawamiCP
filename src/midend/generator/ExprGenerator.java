@@ -181,8 +181,11 @@ public class ExprGenerator {
     // 类型转换 //
     private Value genCast(BType type, Value operand) {
         Token token = ((TokenNode) type.getChildren().get(0)).getToken();
-
         IntegerType targType = token.getType() == TokenType.INTTK ? IRTypes.I32 : IRTypes.I8;
+        return convertInteger(operand, targType);
+    }
+
+    Value convertInteger(Value operand, IntegerType targType) {
         if (operand.getType().equals(targType)) {
             return operand;
         }

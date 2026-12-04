@@ -1,0 +1,27 @@
+int main() {
+    int n = get_int();
+    int a = get_int();
+    int b = get_int();
+    int sum = 0;
+    while (n > 0) {
+        sum = sum + n;
+        n = n - 1;
+    }
+    if (0 == a < b) {
+        sum = sum + 1;
+    }
+    if (a < b != 1) {
+        sum = sum + 2;
+    }
+    if (a == b || a < 0) {
+        sum = sum + 4;
+    }
+    if (a > b == 1) {
+        sum = sum + 8;
+    }
+    if (a <= b != 2) {
+        sum = sum + 16;
+    }
+    printf("%d\n", sum);
+    return 0;
+}

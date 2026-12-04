@@ -1,0 +1,15 @@
+int shared[4];
+
+int main() {
+    int live = get_int();
+    int words[4];
+    char bytes[4];
+
+    words[1] = 123;
+    words[2] = words[1];
+    bytes[3] = 'A';
+    shared[2] = live;
+
+    printf("%d %d %d %d\n", shared[2], words[1], words[2], (int)bytes[3]);
+    return 0;
+}

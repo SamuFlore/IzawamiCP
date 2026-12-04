@@ -1,0 +1,30 @@
+// The no-else false edge enters the join directly; live inputs force edge copies.
+int rotate_if(int a, int b, int c, int d, int take) {
+    int x = a;
+    int y = b;
+    int z = c;
+    int w = d;
+
+    if (take) {
+        x = b;
+        y = c;
+        z = d;
+        w = a;
+    }
+
+    return x + 3 * y + 5 * z + 7 * w
+           + 11 * a + 13 * b + 17 * c + 19 * d;
+}
+
+int main() {
+    int a = get_int();
+    int b = get_int();
+    int c = get_int();
+    int d = get_int();
+    int take = get_int();
+
+    printf("%d %d\n",
+           rotate_if(a, b, c, d, take),
+           rotate_if(a, b, c, d, 1 - take));
+    return 0;
+}

@@ -1,0 +1,18 @@
+int main() {
+    int n = get_int();
+    int i = 0;
+    int a = 71;
+    int b = 71;
+    while (i < n) {
+        int previous = a;
+        a = b;
+        b = previous;
+        i = i + 1;
+    }
+    if (a == 71 && b == 71) {
+        printf("%d %d\n", a, b);
+    } else {
+        printf("unexpected\n");
+    }
+    return 0;
+}

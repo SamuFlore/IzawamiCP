@@ -28,4 +28,33 @@ public enum ICmpPredicate {
     public String getText() {
         return text;
     }
+
+    public ICmpPredicate negate() {
+        return switch (this) {
+            case EQ -> NE;
+            case NE -> EQ;
+            case UGT -> ULE;
+            case UGE -> ULT;
+            case ULT -> UGE;
+            case ULE -> UGT;
+            case SGT -> SLE;
+            case SGE -> SLT;
+            case SLT -> SGE;
+            case SLE -> SGT;
+        };
+    }
+
+    public ICmpPredicate swap() {
+        return switch (this) {
+            case EQ, NE -> this;
+            case UGT -> ULT;
+            case UGE -> ULE;
+            case ULT -> UGT;
+            case ULE -> UGE;
+            case SGT -> SLT;
+            case SGE -> SLE;
+            case SLT -> SGT;
+            case SLE -> SGE;
+        };
+    }
 }

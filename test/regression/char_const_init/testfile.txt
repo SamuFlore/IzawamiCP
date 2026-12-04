@@ -1,0 +1,23 @@
+char global_char = 210;
+char global_array[3] = {255, 321, 67};
+const char global_const_char = 511;
+const char global_const_array[3] = {255, 256, 511};
+char greeting[4] = "hi";
+
+int main() {
+    static char static_char = 466;
+    static char static_array[2] = {256, 511};
+    const char local_const_char = 300;
+    const char local_const_array[2] = {258, 511};
+    printf("%d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n",
+        (int)global_char,
+        (int)global_array[0], (int)global_array[1], (int)global_array[2],
+        (int)global_const_char,
+        (int)global_const_array[0], (int)global_const_array[1], (int)global_const_array[2],
+        (int)static_char,
+        (int)static_array[0], (int)static_array[1],
+        (int)local_const_char,
+        (int)local_const_array[0], (int)local_const_array[1],
+        (int)greeting[0], (int)greeting[1], (int)greeting[2], (int)greeting[3]);
+    return 0;
+}

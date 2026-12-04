@@ -60,7 +60,8 @@ public class Reassociation {
         return null;
     }
 
-    private boolean collect(Value value, int sign, boolean root, LinearForm form) {
+    private boolean collect(Value value, int sign, boolean root, BasicBlock rootBlock,
+                            LinearForm form) {
         if (++form.nodes > MAX_EXPR_NODES) {
             return false;
         }
@@ -70,14 +71,16 @@ public class Reassociation {
             return true;
         }
 
-        if (value instanceof BinaryInstr binary && (root || binary.getUses().size() == 1)) {
+        // 仅展开同块单用表达式，避免把循环不变量搬进热循环。
+        if (value instanceof BinaryInstr binary
+                && (root || (binary.getParent() == rootBlock && binary.getUses().size() == 1))) {
             if (binary.getOp() == BinaryOp.ADD || binary.getOp() == BinaryOp.SUB) {
                 form.expanded++;
 
                 int rhsSign = binary.getOp() == BinaryOp.ADD ? sign : -sign;
 
-                return collect(binary.getOperand1(), sign, false, form)
-                        && collect(binary.getOperand2(), rhsSign, false, form);
+                return collect(binary.getOperand1(), sign, false, rootBlock, form)
+                        && collect(binary.getOperand2(), rhsSign, false, rootBlock, form);
             }
         }
 
@@ -88,7 +91,7 @@ public class Reassociation {
     private Value simplifyAddSub(BinaryInstr instr, NameAllocator names) {
         LinearForm form = new LinearForm();
 
-        if (!collect(instr, 1, true, form)) {
+        if (!collect(instr, 1, true, instr.getParent(), form)) {
             return null;
         }
 
@@ -157,7 +160,9 @@ public class Reassociation {
 
         Value operand = getOtherOperand(instr, outer);
 
+        // 跨块合并可能把廉价移位变成循环内的乘法。
         if (!(operand instanceof BinaryInstr inner) || inner.getOp() != BinaryOp.MUL
+                || inner.getParent() != instr.getParent()
                 || inner.getUses().size() != 1) {
             return null;
         }

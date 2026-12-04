@@ -46,6 +46,10 @@ public enum MipsOpcode {
     // 跳转和分支
     BEQ("beq"),
     BNE("bne"),
+    BLTZ("bltz"),
+    BGEZ("bgez"),
+    BGTZ("bgtz"),
+    BLEZ("blez"),
     J("j"),
     JAL("jal"),
     JR("jr"),

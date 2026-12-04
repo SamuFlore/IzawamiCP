@@ -1,0 +1,21 @@
+int main() {
+    int a = get_int();
+    int b = get_int();
+    int c = get_int();
+    int d = get_int();
+    int limit = get_int();
+    int outside = a + b + c + d;
+    int scaled = a * 3;
+    int i = 0;
+    int result = 0;
+    int scaledResult = 0;
+
+    while (i < limit) {
+        result = i + outside - a;
+        scaledResult = scaled * 2;
+        i = i + 1;
+    }
+
+    printf("%d %d\n", result, scaledResult);
+    return 0;
+}

@@ -169,8 +169,7 @@ public class DeclGenerator {
         }
 
         Exp exp = (Exp) initVal.getChildren().get(0);
-        Value value = expr.genExp(exp);
-
+        Value value = expr.convertInteger(expr.genExp(exp), (IntegerType) type);
         builder.buildStore(value, ptr);
     }
 
@@ -267,11 +266,12 @@ public class DeclGenerator {
     }
 
     private void genLocalArrayInit(Value ptr, ArrayType type, InitVal initVal) {
+        IntegerType elementType = (IntegerType) type.getElemType();
         long index = 0;
 
         for (Node child : initVal.getChildren()) {
             if (child instanceof Exp exp) {
-                Value value = expr.genExp(exp);
+                Value value = expr.convertInteger(expr.genExp(exp), elementType);
 
                 Value elementPtr = expr.genArrayElementAddr(ptr, new ConstInt(IRTypes.I32, index));
                 builder.buildStore(value, elementPtr);
@@ -285,7 +285,6 @@ public class DeclGenerator {
         }
 
         // 显式初始化数组的剩余元素置 0
-        IntegerType elementType = (IntegerType) type.getElemType();
 
         while (index < type.getLen()) {
             Value elementPtr = expr.genArrayElementAddr(ptr, new ConstInt(IRTypes.I32, index));

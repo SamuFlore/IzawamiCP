@@ -3,6 +3,7 @@ package backend.mips.generator;
 import backend.mips.instruction.MipsOpcode;
 import backend.mips.layout.TypeLayout;
 import backend.mips.operand.MipsImm;
+import backend.mips.operand.MipsLabelOp;
 import backend.mips.operand.MipsReg;
 import backend.mips.value.ValueAccess;
 import backend.optimize.ConstArithmetic;
@@ -19,6 +20,7 @@ import java.util.List;
 
 import static backend.mips.instruction.MipsOpcode.*;
 import static backend.mips.operand.MipsReg.*;
+import static backend.mips.value.ValueAccess.constantRegisterValue;
 
 
 /**
@@ -76,14 +78,21 @@ public class MipsInstructionGenerator {
             return;
         }
 
-        MipsReg lhs = values.readRegister(instr.getOperand1(), T0);
+        Value left = instr.getOperand1();
+        Value right = instr.getOperand2();
+        if (CPConfig.ENABLE_MIPS_IMMEDIATES && instr.getOp() == BinaryOp.ADD
+                && left instanceof ConstInt && !(right instanceof ConstInt)) {
+            left = right;
+            right = instr.getOperand1();
+        }
+        MipsReg lhs = values.readRegister(left, T0);
 
         MipsReg dst = resultRegister(instr, T2);
 
         // 普通常量加减法使用 ADDIU
         if (CPConfig.ENABLE_MIPS_GEN_OPTIM
                 && instr.getType().equals(IRTypes.I32)
-                && instr.getOperand2() instanceof ConstInt c
+                && right instanceof ConstInt c
                 && (instr.getOp() == BinaryOp.ADD
                 || instr.getOp() == BinaryOp.SUB)) {
 
@@ -100,7 +109,7 @@ public class MipsInstructionGenerator {
             }
         }
 
-        MipsReg rhs = values.readRegister(instr.getOperand2(), T1);
+        MipsReg rhs = values.readRegister(right, T1);
 
         switch (instr.getOp()) {
             case ADD -> emitter.emit(ADDU, dst, lhs, rhs);
@@ -133,56 +142,140 @@ public class MipsInstructionGenerator {
 
 
     private void genICmp(ICmpInstr instr) {
-        MipsReg lhs = values.readRegister(
-                instr.getOperand1(), T0
-        );
-
-        MipsReg rhs = values.readRegister(
-                instr.getOperand2(), T1
-        );
-
         MipsReg dst = resultRegister(instr, T2);
-
-        switch (instr.getPredicate()) {
-            case EQ -> {
-                emitter.emit(XOR, dst, lhs, rhs);
-                emitter.emit(
-                        SLTIU, dst, dst, new MipsImm(1)
-                );
+        ICmpPredicate pred = instr.getPredicate();
+        if (pred == ICmpPredicate.EQ || pred == ICmpPredicate.NE) {
+            MipsReg diff = emitCompareDifference(instr, dst);
+            if (pred == ICmpPredicate.EQ) {
+                emitter.emit(SLTIU, dst, diff, new MipsImm(1));
             }
-
-            case NE -> {
-                emitter.emit(XOR, dst, lhs, rhs);
-                emitter.emit(SLTU, dst, ZERO, dst);
-            }
-
-            case SLT -> emitter.emit(SLT, dst, lhs, rhs);
-            case SGT -> emitter.emit(SLT, dst, rhs, lhs);
-
-            case SLE -> {
-                emitter.emit(SLT, dst, rhs, lhs);
-                invertBoolean(dst);
-            }
-
-            case SGE -> {
-                emitter.emit(SLT, dst, lhs, rhs);
-                invertBoolean(dst);
-            }
-
-            case ULT -> emitter.emit(SLTU, dst, lhs, rhs);
-            case UGT -> emitter.emit(SLTU, dst, rhs, lhs);
-
-            case ULE -> {
-                emitter.emit(SLTU, dst, rhs, lhs);
-                invertBoolean(dst);
-            }
-
-            case UGE -> {
-                emitter.emit(SLTU, dst, lhs, rhs);
-                invertBoolean(dst);
+            else {
+                emitter.emit(SLTU, dst, ZERO, diff);
             }
         }
+        else if (emitLessThan(instr, dst, false)) {
+            invertBoolean(dst);
+        }
         values.storeNormalizedValue(instr, dst);
+    }
+
+    private MipsReg emitCompareDifference(ICmpInstr cmp, MipsReg dst) {
+        Value left = cmp.getOperand1();
+        Value right = cmp.getOperand2();
+        if (CPConfig.ENABLE_MIPS_IMMEDIATES) {
+            if (left instanceof ConstInt) {
+                left = right;
+                right = cmp.getOperand1();
+            }
+            if (right instanceof ConstInt c) {
+                int imm = constantRegisterValue(c);
+                if (imm >= 0 && imm <= 0xffff) {
+                    MipsReg lhs = values.readRegister(left, T0);
+                    if (imm == 0) {
+                        return lhs;
+                    }
+                    emitter.emit(XORI, dst, lhs, new MipsImm(imm));
+                    return dst;
+                }
+            }
+        }
+
+        MipsReg lhs = values.readRegister(left, T0);
+        MipsReg rhs = values.readRegister(right, T1);
+        emitter.emit(XOR, dst, lhs, rhs);
+        return dst;
+    }
+
+    void emitCompareBranch(ICmpInstr cmp, MipsLabelOp label, boolean jumpOnTrue) {
+        ICmpPredicate pred = cmp.getPredicate();
+        if (pred == ICmpPredicate.EQ || pred == ICmpPredicate.NE) {
+            MipsReg lhs = values.readRegister(cmp.getOperand1(), T0);
+            MipsReg rhs = values.readRegister(cmp.getOperand2(), T1);
+            emitter.emit(jumpOnTrue == (pred == ICmpPredicate.EQ) ? BEQ : BNE, lhs, rhs, label);
+            return;
+        }
+
+        if (CPConfig.ENABLE_MIPS_IMMEDIATES && emitSignedZeroBranch(cmp, label, jumpOnTrue)) {
+            return;
+        }
+
+        boolean inverted = emitLessThan(cmp, T2, true);
+        emitter.emit(jumpOnTrue != inverted ? BNE : BEQ, T2, ZERO, label);
+    }
+
+    private boolean emitSignedZeroBranch(ICmpInstr cmp, MipsLabelOp label, boolean jumpOnTrue) {
+        Value operand = cmp.getOperand1();
+        boolean reversed = isZero(operand);
+        if (reversed) {
+            operand = cmp.getOperand2();
+        }
+        else if (!isZero(cmp.getOperand2())) {
+            return false;
+        }
+
+        MipsOpcode opcode = switch (cmp.getPredicate()) {
+            case SLT -> reversed ? (jumpOnTrue ? BGTZ : BLEZ) : (jumpOnTrue ? BLTZ : BGEZ);
+            case SLE -> reversed ? (jumpOnTrue ? BGEZ : BLTZ) : (jumpOnTrue ? BLEZ : BGTZ);
+            case SGT -> reversed ? (jumpOnTrue ? BLTZ : BGEZ) : (jumpOnTrue ? BGTZ : BLEZ);
+            case SGE -> reversed ? (jumpOnTrue ? BLEZ : BGTZ) : (jumpOnTrue ? BGEZ : BLTZ);
+            default -> null;
+        };
+        if (opcode == null) {
+            return false;
+        }
+        emitter.emit(opcode, values.readRegister(operand, T0), label);
+        return true;
+    }
+
+    /** 返回 SLT 系列结果是否还需取反。 */
+    private boolean emitLessThan(ICmpInstr cmp, MipsReg dst, boolean branch) {
+        ICmpPredicate pred = cmp.getPredicate();
+        boolean unsigned = switch (pred) {
+            case ULT, UGT, ULE, UGE -> true;
+            default -> false;
+        };
+        boolean swap = switch (pred) {
+            case SGT, SLE, UGT, ULE -> true;
+            default -> false;
+        };
+        boolean inverted = switch (pred) {
+            case SLE, SGE, ULE, UGE -> true;
+            default -> false;
+        };
+        Value left = swap ? cmp.getOperand2() : cmp.getOperand1();
+        Value right = swap ? cmp.getOperand1() : cmp.getOperand2();
+
+        if (CPConfig.ENABLE_MIPS_IMMEDIATES) {
+            MipsOpcode opcode = unsigned ? SLTIU : SLTI;
+            if (right instanceof ConstInt c) {
+                int imm = constantRegisterValue(c);
+                // SLTIU 的立即数同样符号扩展，再作无符号比较。
+                if ((short) imm == imm) {
+                    emitter.emit(opcode, dst, values.readRegister(left, T0), new MipsImm(imm));
+                    return inverted;
+                }
+            }
+            else if (left instanceof ConstInt c) {
+                int imm = constantRegisterValue(c);
+                // C < x 等价于 !(x < C+1)，前提是阈值不溢出。
+                // 分支可免费取反，直接生成值时需省掉原取反或两条物化指令才有收益。
+                boolean savesInstruction = branch ? imm != 0 : inverted || imm == -32769;
+                if (savesInstruction && imm != (unsigned ? -1 : Integer.MAX_VALUE)
+                        && (short) (imm + 1) == imm + 1) {
+                    emitter.emit(opcode, dst, values.readRegister(right, T0), new MipsImm(imm + 1));
+                    return !inverted;
+                }
+            }
+        }
+
+        MipsReg lhs = values.readRegister(left, T0);
+        MipsReg rhs = values.readRegister(right, T1);
+        emitter.emit(unsigned ? SLTU : SLT, dst, lhs, rhs);
+        return inverted;
+    }
+
+    private static boolean isZero(Value value) {
+        return value instanceof ConstInt c && constantRegisterValue(c) == 0;
     }
 
     private void genCast(CastInstr instr) {
@@ -198,7 +291,11 @@ public class MipsInstructionGenerator {
 
 
     private void genLoad(LoadInstr instr) {
-        MipsReg addr = values.readRegister(instr.getPointer(), T0);
+        genLoad(instr, instr.getPointer(), 0);
+    }
+
+    private void genLoad(LoadInstr instr, Value pointer, int displacement) {
+        MipsReg addr = values.readRegister(pointer, T0);
 
         MipsReg dst = resultRegister(instr, T1);
 
@@ -208,15 +305,19 @@ public class MipsInstructionGenerator {
                 ? LBU
                 : LW;
 
-        emitter.emitLoad(opcode, dst, addr, 0);
+        emitter.emitLoad(opcode, dst, addr, displacement);
         values.storeNormalizedValue(instr, dst);
     }
 
 
     private void genStore(StoreInstr instr) {
+        genStore(instr, instr.getPointer(), 0);
+    }
+
+    private void genStore(StoreInstr instr, Value pointer, int displacement) {
         MipsReg src = values.readRegister(instr.getValue(), T0);
 
-        MipsReg addr = values.readRegister(instr.getPointer(), T1);
+        MipsReg addr = values.readRegister(pointer, T1);
 
         IRType type = instr.getValue().getType();
 
@@ -224,7 +325,33 @@ public class MipsInstructionGenerator {
                 ? SB
                 : SW;
 
-        emitter.emitStore(opcode, src, addr, 0);
+        emitter.emitStore(opcode, src, addr, displacement);
+    }
+
+    /**
+     * 调用方传入同一基本块中相邻的 GEP 和 load/store；成功时成对生成并返回 true。
+     */
+    boolean tryGenerateFusedMemory(GEPInstr gep, Instruction consumer) {
+        if (!CPConfig.ENABLE_MIPS_IMMEDIATES
+                || gep.getUses().size() != 1
+                || gep.getUses().get(0).user() != consumer) {
+            return false;
+        }
+
+        Integer displacement = constantGEPDisplacement(gep);
+        if (displacement == null) {
+            return false;
+        }
+
+        if (consumer instanceof LoadInstr load && load.getPointer() == gep) {
+            genLoad(load, gep.getPointer(), displacement);
+            return true;
+        }
+        if (consumer instanceof StoreInstr store && store.getPointer() == gep) {
+            genStore(store, gep.getPointer(), displacement);
+            return true;
+        }
+        return false;
     }
 
     private void genGEP(GEPInstr instr) {
@@ -318,6 +445,31 @@ public class MipsInstructionGenerator {
         values.storeNormalizedValue(instr, addr);
     }
 
+
+    private Integer constantGEPDisplacement(GEPInstr gep) {
+        IRType type = gep.getSourceType();
+        List<Value> indices = gep.getIndices();
+        int displacement = 0;
+
+        for (int i = 0; i < indices.size(); i++) {
+            Value index = indices.get(i);
+            if (!(index instanceof ConstInt constant)
+                    || !constant.getType().equals(IRTypes.I32)) {
+                return null;
+            }
+
+            int stride = (int) typeLayout.sizeof(type);
+            displacement += (int) constant.getValue() * stride;
+
+            if (i + 1 < indices.size()) {
+                type = ((ArrayType) type).getElemType();
+            }
+        }
+
+        return displacement >= Short.MIN_VALUE && displacement <= Short.MAX_VALUE
+                ? displacement
+                : null;
+    }
 
     // HELPER //
     private void invertBoolean(MipsReg reg) {

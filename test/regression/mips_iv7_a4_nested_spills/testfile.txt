@@ -1,0 +1,44 @@
+// Dynamic nested loops weight hot inner-loop values and keep 16 inputs live.
+int main() {
+    int rows = get_int();
+    int cols = get_int();
+    int a0 = get_int();
+    int a1 = get_int();
+    int a2 = get_int();
+    int a3 = get_int();
+    int a4 = get_int();
+    int a5 = get_int();
+    int a6 = get_int();
+    int a7 = get_int();
+    int a8 = get_int();
+    int a9 = get_int();
+    int a10 = get_int();
+    int a11 = get_int();
+    int a12 = get_int();
+    int a13 = get_int();
+    int a14 = get_int();
+    int a15 = get_int();
+
+    int row = 0;
+    int col = 0;
+    int hot0 = 0;
+    int hot1 = 0;
+    int hot2 = 0;
+
+    while (row < rows) {
+        col = 0;
+        while (col < cols) {
+            hot0 = hot0 + a0 + a3 + row;
+            hot1 = hot1 + a1 + a4 + col;
+            hot2 = hot2 + a2 + a5 + row + col;
+            col = col + 1;
+        }
+        row = row + 1;
+    }
+
+    printf("%d\n",
+           a0 + a1 + a2 + a3 + a4 + a5 + a6 + a7
+           + a8 + a9 + a10 + a11 + a12 + a13 + a14 + a15
+           + hot0 + hot1 + hot2);
+    return 0;
+}

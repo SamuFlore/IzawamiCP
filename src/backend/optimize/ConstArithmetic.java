@@ -5,6 +5,7 @@ import backend.mips.generator.MipsEmitter;
 import backend.mips.operand.MipsImm;
 import backend.mips.operand.MipsReg;
 import backend.mips.value.ValueAccess;
+import config.CPConfig;
 import midend.ir.instruction.BinaryInstr;
 import midend.ir.instruction.BinaryOp;
 import midend.ir.type.IRTypes;
@@ -68,7 +69,8 @@ public class ConstArithmetic {
 
         if (!isPowerOfTwo(magnitude) && !isPowerOfTwo(magnitude - 1)
                 && !isPowerOfTwo(magnitude + 1)) {
-            return false;
+            return CPConfig.ENABLE_MIPS_IMMEDIATES && factor > 0
+                    && tryTwoShiftMultiply(instr, operand, magnitude);
         }
 
         MipsReg src = values.readRegister(operand, T0);
@@ -102,6 +104,24 @@ public class ConstArithmetic {
             }
         }
 
+        values.storeNormalizedValue(instr, dst);
+        return true;
+    }
+
+    private boolean tryTwoShiftMultiply(BinaryInstr instr, Value operand, long magnitude) {
+        long low = Long.lowestOneBit(magnitude);
+        boolean plus = isPowerOfTwo(magnitude - low);
+        long high = plus ? magnitude - low : magnitude + low;
+        if (!isPowerOfTwo(high)) {
+            return false;
+        }
+
+        // 两次移位都读原操作数，最后一条加减才写结果寄存器。
+        MipsReg src = values.readRegister(operand, T0);
+        MipsReg dst = resultRegister(instr);
+        emitter.emit(SLL, T1, src, new MipsImm(Long.numberOfTrailingZeros(high)));
+        emitter.emit(SLL, T2, src, new MipsImm(Long.numberOfTrailingZeros(low)));
+        emitter.emit(plus ? ADDU : SUBU, dst, T1, T2);
         values.storeNormalizedValue(instr, dst);
         return true;
     }

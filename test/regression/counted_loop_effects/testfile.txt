@@ -1,0 +1,16 @@
+int main() {
+    int n = get_int();
+    int start = get_int();
+    int i = start;
+    while (i < n) {
+        i = i + 1;
+    }
+
+    int j = 0;
+    while (j < 10) {
+        put_int(j);
+        j = j + 1;
+    }
+    printf("\n%d\n", start);
+    return 0;
+}

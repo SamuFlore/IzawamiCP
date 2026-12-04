@@ -56,7 +56,8 @@ public class ConstExprEvaluator {
     public Const evalConstInitVal(ConstInitVal initVal, IRType type) {
         if (type instanceof IntegerType) {
             ConstExp exp = (ConstExp) initVal.getChildren().get(0);
-            return evalConstExp(exp);
+            ConstInt value = evalConstExp(exp);
+            return normalize((IntegerType) type, value.getValue());
         }
 
         return evalArrayInitVal(initVal.getChildren(), (ArrayType) type);
@@ -65,7 +66,8 @@ public class ConstExprEvaluator {
     public Const evalInitVal(InitVal initVal, IRType type) {
         if (type instanceof IntegerType) {
             Exp exp = (Exp) initVal.getChildren().get(0);
-            return evalExp(exp);
+            ConstInt value = evalExp(exp);
+            return normalize((IntegerType) type, value.getValue());
         }
 
         return evalArrayInitVal(initVal.getChildren(), (ArrayType) type);
@@ -80,18 +82,19 @@ public class ConstExprEvaluator {
             }
         }
 
+        IntegerType elemType = (IntegerType) arrayType.getElemType();
         List<Const> elements = new ArrayList<>();
 
         for (Node child : children) {
             if (child instanceof ConstExp exp) {
-                elements.add(evalConstExp(exp));
+                ConstInt value = evalConstExp(exp);
+                elements.add(normalize(elemType, value.getValue()));
             }
             else if (child instanceof Exp exp) {
-                elements.add(evalExp(exp));
+                ConstInt value = evalExp(exp);
+                elements.add(normalize(elemType, value.getValue()));
             }
         }
-
-        IntegerType elemType = (IntegerType) arrayType.getElemType();
 
         // 元素过多
         if (elements.size() > arrayType.getLen()) {

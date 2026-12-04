@@ -13,13 +13,21 @@ import midend.ir.type.IRTypes;
 import midend.ir.value.ConstInt;
 import midend.ir.value.Value;
 
+import static backend.mips.value.ValueAccess.constantRegisterValue;
+
 public class MipsValueAccess implements ValueAccess {
     private FrameLayout frame;
     private MipsEmitter emitter;
+    private ConstInt cachedConstant;
 
     public MipsValueAccess(FrameLayout frame, MipsEmitter emitter) {
         this.frame = frame;
         this.emitter = emitter;
+    }
+
+    public void initializeConstant(ConstInt constant) {
+        emitter.emit(MipsOpcode.LI, frame.getRegister(constant), new MipsImm(constantRegisterValue(constant)));
+        cachedConstant = constant;
     }
 
     @Override
@@ -34,7 +42,7 @@ public class MipsValueAccess implements ValueAccess {
 
         // li dst, imm
         if (value instanceof ConstInt constant) {
-            emitter.emit(MipsOpcode.LI, dst, new MipsImm(constantValue(constant)));
+            emitter.emit(MipsOpcode.LI, dst, new MipsImm(constantRegisterValue(constant)));
         }
         else if (value instanceof AllocaInstr alloca) {
             long offset = frame.getObject(alloca).getOffset();
@@ -93,27 +101,11 @@ public class MipsValueAccess implements ValueAccess {
         emitter.emitStore(MipsOpcode.SW, src, frame.getBaseRegister(), offset);
     }
 
-    // HELPER //
-
-    /**
-     * 将 IR ConstInt 转为寄存器值
-     */
-    private int constantValue(ConstInt constant) {
-        int value = (int) constant.getValue();
-
-        if (constant.getType().equals(IRTypes.I1)) {
-            return value & 1;
-        }
-
-        if (constant.getType().equals(IRTypes.I8)) {
-            return value & 0xFF;
-        }
-
-        return value;
-    }
-
     @Override
     public MipsReg getRegister(Value value) {
+        if (cachedConstant != null && cachedConstant.equals(value)) {
+            return frame.getRegister(cachedConstant);
+        }
         return frame.getRegister(value);
     }
 }

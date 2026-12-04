@@ -1,0 +1,37 @@
+// IV.7.A.3: signed 16-bit boundaries, out-of-range fallbacks, and wide constants.
+void probe_immediates(int x) {
+    int score = 0;
+
+    if (x < -32768) {
+        score = score + 1;
+    }
+    if (x <= 32767) {
+        score = score + 2;
+    }
+    if (x > -32769) {
+        score = score + 4;
+    }
+    if (x >= 32768) {
+        score = score + 8;
+    }
+    if (x == 305419896) {
+        score = score + 16;
+    }
+
+    printf("%d %d %d %d %d %d %d\n",
+           score,
+           x + 32767,
+           x + 32768,
+           x - 32768,
+           x - 32769,
+           x + 305419896,
+           x - 305419896);
+}
+
+int main() {
+    probe_immediates(get_int());
+    probe_immediates(get_int());
+    probe_immediates(get_int());
+    probe_immediates(get_int());
+    return 0;
+}
