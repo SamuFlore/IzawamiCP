@@ -1,0 +1,19 @@
+int dead_arr[8];
+int live_arr[4];
+
+int read_first(int p[]) {
+    return p[0];
+}
+
+int main() {
+    int local_dead[8];
+    int i = 0;
+    while (i < 10000) {
+        dead_arr[i % 8] = i;
+        local_dead[i % 8] = i + 1;
+        i = i + 1;
+    }
+    live_arr[0] = 123;
+    printf("%d\n", read_first(live_arr));
+    return 0;
+}

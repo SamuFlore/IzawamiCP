@@ -1,0 +1,31 @@
+int main() {
+    int start = get_int();
+    int limit = get_int();
+    int offset = get_int();
+
+    int i = start;
+    int before = 7;
+    while (i < limit) {
+        before = before + i + offset;
+        i = i + 1;
+    }
+
+    int j = start;
+    int after = -9;
+    while (j < limit) {
+        j = j + 1;
+        after = after + j;
+    }
+
+    int k = start;
+    int m = get_int();
+    int mixed = 3;
+    while (k < limit) {
+        mixed = mixed + k + m + offset;
+        k = k + 1;
+        m = m - 1;
+    }
+
+    printf("%d %d %d %d %d %d\n", i, before, after, k, mixed, m);
+    return 0;
+}

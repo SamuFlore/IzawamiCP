@@ -1,5 +1,6 @@
 package midend.optimize.pass;
 
+import config.CPConfig;
 import midend.ir.BasicBlock;
 import midend.ir.Function;
 import midend.ir.instruction.*;
@@ -156,23 +157,46 @@ public class SimplifyCFG {
                 phis.add(phi);
             }
 
-            // 如果某个前驱已经能够直接进入 target，
-            // 且 target 存在 Phi，暂时不消除该空块
-            if (!phis.isEmpty()
-                    && !Collections.disjoint(
-                    preds, cfg.getPredecessors(target))) {
-                continue;
+            Set<BasicBlock> targetPreds = cfg.getPredecessors(target);
+
+            if (!phis.isEmpty() && !Collections.disjoint(preds, targetPreds)) {
+                if (!CPConfig.ENABLE_SAME_PHI_CFG) {
+                    continue;
+                }
+
+                boolean sameInputs = true;
+
+                for (PhiInstr phi : phis) {
+                    Value incoming = phi.getIncomingValue(block);
+
+                    for (BasicBlock pred : preds) {
+                        if (targetPreds.contains(pred)
+                                && !samePhiValue(incoming, phi.getIncomingValue(pred))) {
+                            sameInputs = false;
+                            break;
+                        }
+                    }
+
+                    if (!sameInputs) {
+                        break;
+                    }
+                }
+
+                if (!sameInputs) {
+                    continue;
+                }
             }
 
             // 原来来自 block 的 incoming，
-            // 改为来自 block 的各个前驱
+            // 改为来自 block 的各个前驱；已有相同值的 incoming 保留原项。
             for (PhiInstr phi : phis) {
                 Value incoming = phi.getIncomingValue(block);
-
                 phi.removeIncoming(block);
 
                 for (BasicBlock pred : preds) {
-                    phi.addIncoming(incoming, pred);
+                    if (!targetPreds.contains(pred)) {
+                        phi.addIncoming(incoming, pred);
+                    }
                 }
             }
 
@@ -186,5 +210,14 @@ public class SimplifyCFG {
         }
 
         return false;
+    }
+
+    /** Phi incoming 只按 SSA 身份或同类型、同表示的整数常量相等处理。 */
+    private boolean samePhiValue(Value left, Value right) {
+        if (left == right) {
+            return true;
+        }
+
+        return left instanceof ConstInt && right instanceof ConstInt && left.equals(right);
     }
 }

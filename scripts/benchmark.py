@@ -19,6 +19,10 @@ PASSES = {
     "layout": "optim.mips.layout",
     "bool-compare": "optim.boolCompare",
     "counted-loops": "optim.countedLoops",
+    "symbolic-counted-loops": "optim.symbolicCountedLoops",
+    "global-to-local": "optim.globalToLocal",
+    "object-memory": "optim.objectMemory",
+    "same-phi-cfg": "optim.samePhiCFG",
 }
 O0 = ["-Doptim.ir=false", "-Doptim.mips.gen=false", "-Doptim.mips=false"]
 COUNTERS = ("Divide", "Multiply", "Jump", "Branch", "Memory", "Other")

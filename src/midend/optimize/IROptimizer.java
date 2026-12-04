@@ -9,7 +9,14 @@ import midend.optimize.pass.*;
 
 public class IROptimizer {
 
+    private static final int MAX_SSA_ITERATIONS = 64;
+
     public void run(IRModule module) {
+        Global2Local globals = new Global2Local();
+        if (CPConfig.ENABLE_GLOBAL_TO_LOCAL) {
+            globals.run(module);
+        }
+
         for (Function func : module.getFuncs()) {
             if (func.isDeclare()) {
                 continue;
@@ -21,13 +28,25 @@ public class IROptimizer {
 
         optimizeSSA(module);
 
-        new DeadFunctionElimination().run(module);
+        DeadFunctionElimination deadFunctions = new DeadFunctionElimination();
+        deadFunctions.run(module);
 
-        if (new FunctionInliner().run(module)) {
+        boolean inlined = new FunctionInliner().run(module);
+        if (inlined && CPConfig.ENABLE_GLOBAL_TO_LOCAL) {
+            // 删除已被全部内联的旧函数，避免其残留 Use 阻止提升。
+            deadFunctions.run(module);
+        }
+        boolean localized = CPConfig.ENABLE_GLOBAL_TO_LOCAL && globals.run(module);
+        if (localized) {
+            Function main = module.getFuncs().stream().filter(func -> func.getName().equals("main"))
+                    .findFirst().orElseThrow();
+            new Mem2Reg().run(main);
+        }
+        if (inlined || localized) {
             optimizeSSA(module);
         }
 
-        new DeadFunctionElimination().run(module);
+        deadFunctions.run(module);
     }
 
 
@@ -45,6 +64,7 @@ public class IROptimizer {
         SimplifyCountedLoops countedLoops = new SimplifyCountedLoops();
 
         boolean changed;
+        int iterations = 0;
 
         do {
             changed = memory.foldGlobals(module);
@@ -79,7 +99,7 @@ public class IROptimizer {
                     changed |= strength.run(func);
                 }
             }
-        } while (changed);
+        } while (changed && ++iterations < MAX_SSA_ITERATIONS);
     }
 
 }

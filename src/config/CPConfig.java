@@ -42,6 +42,18 @@ public final class CPConfig {
     public static final boolean ENABLE_COUNTED_LOOPS =
             Boolean.parseBoolean(System.getProperty("optim.countedLoops", "true"));
 
+    public static final boolean ENABLE_SYMBOLIC_COUNTED_LOOPS =
+            Boolean.parseBoolean(System.getProperty("optim.symbolicCountedLoops", "true"));
+
+    public static final boolean ENABLE_GLOBAL_TO_LOCAL =
+            Boolean.parseBoolean(System.getProperty("optim.globalToLocal", "true"));
+
+    public static final boolean ENABLE_OBJECT_MEMORY =
+            Boolean.parseBoolean(System.getProperty("optim.objectMemory", "true"));
+
+    public static final boolean ENABLE_SAME_PHI_CFG =
+            Boolean.parseBoolean(System.getProperty("optim.samePhiCFG", "true"));
+
     public static final boolean ENABLE_MIPS_IMMEDIATES = ENABLE_MIPS_GEN_OPTIM
             && Boolean.parseBoolean(System.getProperty("optim.mips.immediates", "true"));
 

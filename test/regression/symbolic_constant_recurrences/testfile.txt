@@ -1,0 +1,32 @@
+int main() {
+    int i = 0;
+    int doubled = 123456789;
+    while (i < 32) {
+        doubled = doubled * 2;
+        i = i + 1;
+    }
+
+    int j = 0;
+    int powered = 12345;
+    while (j < 7) {
+        powered = powered * 13;
+        j = j + 1;
+    }
+
+    int k = 0;
+    int odd = -2147483647;
+    while (k < 5) {
+        odd = 1 - odd;
+        k = k + 1;
+    }
+
+    int n = 0;
+    int even = 17;
+    while (n < 4) {
+        even = 9 - even;
+        n = n + 1;
+    }
+
+    printf("%d %d %d %d %d %d %d %d\n", doubled, powered, odd, even, i, j, k, n);
+    return 0;
+}

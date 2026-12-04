@@ -1,0 +1,44 @@
+int main() {
+    int ltStart = get_int();
+    int ltLimit = get_int();
+    int lt = ltStart;
+    while (lt < ltLimit) {
+        lt = lt + 1;
+    }
+
+    int leStart = get_int();
+    int leLimit = get_int();
+    int le = leStart;
+    while (le <= leLimit) {
+        le = le + 1;
+    }
+
+    int gtStart = get_int();
+    int gtLimit = get_int();
+    int gt = gtStart;
+    while (gt > gtLimit) {
+        gt = gt - 1;
+    }
+
+    int geStart = get_int();
+    int geLimit = get_int();
+    int ge = geStart;
+    while (ge >= geLimit) {
+        ge = ge - 1;
+    }
+
+    int neUp = get_int();
+    int neUpLimit = get_int();
+    while (neUp != neUpLimit) {
+        neUp = neUp + 1;
+    }
+
+    int neDown = get_int();
+    int neDownLimit = get_int();
+    while (neDown != neDownLimit) {
+        neDown = neDown - 1;
+    }
+
+    printf("%d %d %d %d %d %d\n", lt, le, gt, ge, neUp, neDown);
+    return 0;
+}

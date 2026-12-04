@@ -1,0 +1,17 @@
+const int TABLE[4] = {10, 20, 30, 40};
+const char MSG[6] = "hello";
+int ZEROS[16];
+int MUT[4] = {1, 2, 3, 4};
+
+int main() {
+    int idx = get_int();
+    MUT[idx] = 99;
+    int i = 0;
+    int sum = 0;
+    while (i < 10000) {
+        sum = sum + TABLE[2] + (int) MSG[1] + ZEROS[7];
+        i = i + 1;
+    }
+    printf("%d %d %d\n", sum, MUT[0], MUT[2]);
+    return 0;
+}

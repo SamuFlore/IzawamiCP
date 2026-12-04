@@ -1,0 +1,17 @@
+int main() {
+    int selector = get_int();
+    int y = get_int();
+    int result = 41;
+
+    switch (selector) {
+        case 0:
+            result = y;
+            break;
+        case 1:
+            result = 73;
+            break;
+    }
+
+    printf("%d\n", result);
+    return 0;
+}

@@ -1,0 +1,24 @@
+int main() {
+    int start = get_int();
+    int zeroLimit = get_int();
+    int runLimit = get_int();
+    int initial = get_int();
+    int replacement = get_int();
+
+    int zeroI = start;
+    int zeroValue = initial;
+    while (zeroI < zeroLimit) {
+        zeroValue = replacement;
+        zeroI = zeroI + 1;
+    }
+
+    int runI = start;
+    int runValue = initial;
+    while (runI < runLimit) {
+        runValue = replacement;
+        runI = runI + 1;
+    }
+
+    printf("%d %d %d %d\n", zeroValue, runValue, zeroI, runI);
+    return 0;
+}

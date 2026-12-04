@@ -1,5 +1,6 @@
 package midend.optimize.pass;
 
+import config.CPConfig;
 import midend.ir.BasicBlock;
 import midend.ir.Function;
 import midend.ir.instruction.*;
@@ -14,7 +15,39 @@ import java.util.*;
 public class SimplifyCountedLoops {
     private static final long UNKNOWN = -1;
 
-    private record ExitValue(Value initial, int delta) {}
+    private record ExitValue(Value initial, Value overwrite, Affine update) {
+        boolean requiresIteration() {
+            return overwrite != null || update.self == 0;
+        }
+    }
+
+    // 回边值 = self * 当前值 + constant + sum(terms) + slope * 迭代下标。
+    private static class Affine {
+        final Map<Value, Integer> terms = new LinkedHashMap<>();
+        int self;
+        int constant;
+        int slope;
+        int remainingNodes = 128;
+
+        void addTerm(Value value, int factor) {
+            if (value instanceof ConstInt c) {
+                constant += (int) c.getValue() * factor;
+            }
+            else {
+                int total = terms.getOrDefault(value, 0) + factor;
+                if (total == 0) {
+                    terms.remove(value);
+                }
+                else {
+                    terms.put(value, total);
+                }
+            }
+        }
+
+        boolean hasIntercept() {
+            return constant != 0 || !terms.isEmpty();
+        }
+    }
 
     public boolean run(Function func) {
         CFG cfg = new CFG(func);
@@ -79,17 +112,36 @@ public class SimplifyCountedLoops {
         if (!continueOnTrue) {
             pred = pred.negate();
         }
+        boolean unitStrict = pred == ICmpPredicate.SLT && iv.step() == 1
+                || pred == ICmpPredicate.SGT && iv.step() == -1;
+        boolean unitNE = pred == ICmpPredicate.NE && (iv.step() == 1 || iv.step() == -1);
+        boolean unitInclusive = pred == ICmpPredicate.SLE && iv.step() == 1
+                || pred == ICmpPredicate.SGE && iv.step() == -1;
+        int extreme = iv.step() == 1 ? Integer.MAX_VALUE : Integer.MIN_VALUE;
         long trips = tripCount(iv, pred, limit);
-        // 严格有符号边界配合单位步长时，继续条件保证下一步不会回绕。
-        if (trips == UNKNOWN && !(pred == ICmpPredicate.SLT && iv.step() == 1
-                || pred == ICmpPredicate.SGT && iv.step() == -1)) {
-            return false;
+        if (trips == UNKNOWN && CPConfig.ENABLE_SYMBOLIC_COUNTED_LOOPS && unitNE
+                && iv.initial() instanceof ConstInt start && limit instanceof ConstInt bound) {
+            int distance = (int) bound.getValue() - (int) start.getValue();
+            trips = Integer.toUnsignedLong(iv.step() == 1 ? distance : -distance);
+        }
+        boolean guarded = false;
+        if (trips == UNKNOWN && !unitStrict) {
+            if (!CPConfig.ENABLE_SYMBOLIC_COUNTED_LOOPS || !(unitNE || unitInclusive)) {
+                return false;
+            }
+            if (unitInclusive && limit instanceof ConstInt bound && (int) bound.getValue() == extreme) {
+                return false;
+            }
+            guarded = unitInclusive && !(limit instanceof ConstInt);
         }
 
         Map<PhiInstr, ExitValue> values = new LinkedHashMap<>();
         for (PhiInstr current : phis) {
             if (escapes(current, loop)) {
-                ExitValue value = exitValue(current, preheader, body, trips);
+                if (trips == UNKNOWN && !CPConfig.ENABLE_SYMBOLIC_COUNTED_LOOPS) {
+                    return false;
+                }
+                ExitValue value = exitValue(current, preheader, body, loop, trips);
                 if (value == null) {
                     return false;
                 }
@@ -97,31 +149,102 @@ public class SimplifyCountedLoops {
             }
         }
 
-        // 保留退出边的前驱标签，从而直接保留出口 Phi 的 incoming block。
         NameAllocator names = new NameAllocator(cfg.getFunction(), "loop.exit");
-        for (var entry : values.entrySet()) {
-            PhiInstr current = entry.getKey();
-            ExitValue value = entry.getValue();
-            Value replacement = value.initial();
-            if (replacement instanceof ConstInt c && c.getType().equals(IRTypes.I32)) {
-                replacement = ConstantFold.constant(IRTypes.I32, c.getValue() + value.delta());
+        branch.eraseFromParent();
+        cmp.eraseFromParent();
+        if (trips != UNKNOWN || (values.isEmpty() && !guarded)) {
+            // 保留退出边的前驱标签，从而直接保留出口 Phi 的 incoming block。
+            Emitter emitter = new Emitter(header, names, constant((int) trips));
+            for (var entry : values.entrySet()) {
+                Value replacement = evaluate(entry.getValue(), emitter, trips);
+                replaceOutsideUses(entry.getKey(), loop, replacement);
             }
-            else if (value.delta() != 0) {
-                Instruction add = new BinaryInstr(BinaryOp.ADD, replacement,
-                        new ConstInt(IRTypes.I32, value.delta()), names.next());
-                header.insertInstr(header.getInstructions().size() - 1, add);
-                replacement = add;
+            header.addInstr(new BranchInstr(exit));
+        }
+        else {
+            emitSymbolic(cfg.getFunction(), loop, exit, iv, pred, limit, names, values, guarded, extreme);
+        }
+        return true;
+    }
+
+    private void emitSymbolic(Function func, LoopAnalysis.Loop loop, BasicBlock exit,
+                              InductionVariable iv, ICmpPredicate pred, Value limit, NameAllocator names,
+                              Map<PhiInstr, ExitValue> values, boolean guarded, int extreme) {
+        BasicBlock header = loop.header();
+        BasicBlock check = header;
+        if (guarded) {
+            BasicBlock infinite = newBlock(func, names);
+            check = newBlock(func, names);
+            // 极值边界让原条件对所有 i32 都为真。循环体无可观察操作，只需保留不终止语义。
+            infinite.addInstr(new BranchInstr(infinite));
+            ICmpInstr guard = new ICmpInstr(ICmpPredicate.EQ, limit, constant(extreme), names.next());
+            header.addInstr(guard);
+            header.addInstr(new BranchInstr(guard, infinite, check));
+        }
+
+        // NE 的模差本身可以表示零次。只有覆盖型出口值仍需跳过最后一次迭代的求值。
+        boolean zeroEdge = !values.isEmpty()
+                && (pred != ICmpPredicate.NE || values.values().stream().anyMatch(ExitValue::requiresIteration));
+        BasicBlock closed = check;
+        BasicBlock join = check;
+        if (zeroEdge) {
+            closed = newBlock(func, names);
+            join = newBlock(func, names);
+            ICmpInstr enter = new ICmpInstr(pred, iv.initial(), limit, names.next());
+            check.addInstr(enter);
+            check.addInstr(new BranchInstr(enter, closed, join));
+        }
+
+        if (!values.isEmpty()) {
+            Emitter emitter = new Emitter(closed, names, null);
+            Value start = iv.step() == 1 ? iv.initial() : limit;
+            Value end = iv.step() == 1 ? limit : iv.initial();
+            emitter.trips = emitter.binary(BinaryOp.SUB, end, start);
+            if (pred == ICmpPredicate.SLE || pred == ICmpPredicate.SGE) {
+                emitter.trips = emitter.binary(BinaryOp.ADD, emitter.trips, constant(1));
             }
-            for (var use : current.getUses()) {
-                if (!loop.blocks().contains(use.user().getParent())) {
-                    use.user().setOperand(use.operandIndex(), replacement);
+            for (var entry : values.entrySet()) {
+                ExitValue value = entry.getValue();
+                Value replacement = evaluate(value, emitter, UNKNOWN);
+                if (zeroEdge && replacement != value.initial()) {
+                    PhiInstr merged = new PhiInstr(entry.getKey().getType(), names.next());
+                    join.addInstr(merged);
+                    merged.addIncoming(value.initial(), check);
+                    merged.addIncoming(replacement, closed);
+                    replacement = merged;
+                }
+                replaceOutsideUses(entry.getKey(), loop, replacement);
+            }
+        }
+
+        if (zeroEdge) {
+            closed.addInstr(new BranchInstr(join));
+        }
+        for (Instruction instr : exit.getInstructions()) {
+            if (!(instr instanceof PhiInstr phi)) {
+                break;
+            }
+            for (int i = 0; i < phi.getIncomingCount(); i++) {
+                if (phi.getIncomingBlock(i) == header) {
+                    phi.setOperand(i * 2 + 1, join);
                 }
             }
         }
-        branch.eraseFromParent();
-        cmp.eraseFromParent();
-        header.addInstr(new BranchInstr(exit));
-        return true;
+        join.addInstr(new BranchInstr(exit));
+    }
+
+    private BasicBlock newBlock(Function func, NameAllocator names) {
+        BasicBlock block = new BasicBlock(names.next());
+        func.addBasicBlock(block);
+        return block;
+    }
+
+    private void replaceOutsideUses(PhiInstr phi, LoopAnalysis.Loop loop, Value replacement) {
+        for (var use : phi.getUses()) {
+            if (!loop.blocks().contains(use.user().getParent())) {
+                use.user().setOperand(use.operandIndex(), replacement);
+            }
+        }
     }
 
     private boolean canDiscard(Instruction instr) {
@@ -165,46 +288,189 @@ public class SimplifyCountedLoops {
         return (int) last == last ? count : UNKNOWN;
     }
 
-    private ExitValue exitValue(PhiInstr phi, BasicBlock preheader, BasicBlock body, long trips) {
+    private ExitValue exitValue(PhiInstr phi, BasicBlock preheader, BasicBlock body,
+                                LoopAnalysis.Loop loop, long trips) {
         Value initial = phi.getIncomingValue(preheader);
         if (trips == 0) {
-            return new ExitValue(initial, 0);
-        }
-        if (trips == UNKNOWN || !phi.getType().equals(IRTypes.I32)) {
-            return null;
-        }
-        InductionVariable iv = InductionVariable.detect(phi, preheader, body);
-        if (iv != null) {
-            return new ExitValue(initial, (int) trips * iv.step());
+            return new ExitValue(initial, initial, null);
         }
 
         Value incoming = phi.getIncomingValue(body);
-        if (!(incoming instanceof BinaryInstr update)) {
+        if (!(incoming instanceof Instruction def) || !loop.blocks().contains(def.getParent())) {
+            return new ExitValue(initial, incoming, null);
+        }
+        if (!phi.getType().equals(IRTypes.I32)) {
             return null;
         }
-        Value addend;
-        if (update.getOp() == BinaryOp.ADD && update.getOperand2() == phi) {
-            addend = update.getOperand1();
+        Affine update = new Affine();
+        if (!collect(incoming, 1, phi, preheader, body, loop, update)) {
+            return null;
         }
-        else if ((update.getOp() == BinaryOp.ADD || update.getOp() == BinaryOp.SUB)
-                && update.getOperand1() == phi) {
-            addend = update.getOperand2();
+        boolean linear = update.self == 0 || update.self == 1;
+        boolean geometric = update.slope == 0 && !update.hasIntercept();
+        boolean alternating = update.self == -1 && update.slope == 0;
+        if (!linear && (trips == UNKNOWN || !(geometric || alternating))) {
+            return null;
+        }
+        return new ExitValue(initial, null, update);
+    }
+
+    private boolean collect(Value value, int factor, PhiInstr accumulator, BasicBlock preheader,
+                            BasicBlock body, LoopAnalysis.Loop loop, Affine result) {
+        if (factor == 0) {
+            return true;
+        }
+        // 限制共享子表达式反复展开的成本。
+        if (--result.remainingNodes < 0) {
+            return false;
+        }
+        if (value == accumulator) {
+            result.self += factor;
+        }
+        else if (!(value instanceof Instruction def) || !loop.blocks().contains(def.getParent())) {
+            result.addTerm(value, factor);
+        }
+        else if (def instanceof PhiInstr phi) {
+            InductionVariable term = InductionVariable.detect(phi, preheader, body);
+            if (term == null) {
+                return false;
+            }
+            result.addTerm(term.initial(), factor);
+            result.slope += term.step() * factor;
+        }
+        else if (def instanceof BinaryInstr binary) {
+            Value lhs = binary.getOperand1();
+            Value rhs = binary.getOperand2();
+            switch (binary.getOp()) {
+                case ADD, SUB -> {
+                    int sign = binary.getOp() == BinaryOp.ADD ? factor : -factor;
+                    return collect(lhs, factor, accumulator, preheader, body, loop, result)
+                            && collect(rhs, sign, accumulator, preheader, body, loop, result);
+                }
+                case MUL -> {
+                    if (lhs instanceof ConstInt c) {
+                        return collect(rhs, factor * (int) c.getValue(), accumulator, preheader, body, loop, result);
+                    }
+                    if (rhs instanceof ConstInt c) {
+                        return collect(lhs, factor * (int) c.getValue(), accumulator, preheader, body, loop, result);
+                    }
+                    return false;
+                }
+                default -> {
+                    return false;
+                }
+            }
         }
         else {
-            return null;
+            return false;
         }
-        if (!(addend instanceof PhiInstr term) || term == phi || term.getParent() != phi.getParent()) {
-            return null;
-        }
-        InductionVariable termIV = InductionVariable.detect(term, preheader, body);
-        if (termIV == null || !(termIV.initial() instanceof ConstInt start)) {
-            return null;
+        return true;
+    }
+
+    private Value evaluate(ExitValue value, Emitter emitter, long trips) {
+        if (value.overwrite() != null) {
+            return value.overwrite();
         }
 
-        // 先将三角数偶数因子除以二，余下乘加在 i32 模环中计算。
-        int triangular = trips % 2 == 0 ? (int) (trips / 2) * (int) (trips - 1)
-                : (int) trips * (int) ((trips - 1) / 2);
-        int delta = (int) trips * (int) start.getValue() + triangular * termIV.step();
-        return new ExitValue(initial, update.getOp() == BinaryOp.SUB ? -delta : delta);
+        Affine form = value.update();
+        Value init = value.initial();
+        if (form.self != 0 && form.self != 1) {
+            if (!form.hasIntercept()) {
+                return emitter.scale(init, power(form.self, trips));
+            }
+            return (trips & 1) == 0 ? init : emitter.binary(BinaryOp.SUB, emitter.intercept(form), init);
+        }
+
+        Value base = emitter.intercept(form);
+        if (form.self == 0) {
+            if (form.slope == 0) {
+                return base;
+            }
+            Value last = emitter.binary(BinaryOp.SUB, emitter.trips, constant(1));
+            return emitter.binary(BinaryOp.ADD, base, emitter.scale(last, form.slope));
+        }
+
+        Value delta = emitter.binary(BinaryOp.MUL, base, emitter.trips);
+        if (form.slope != 0) {
+            delta = emitter.binary(BinaryOp.ADD, delta, emitter.scale(emitter.triangular(), form.slope));
+        }
+        return emitter.binary(BinaryOp.ADD, init, delta);
+    }
+
+    private int power(int base, long exponent) {
+        int result = 1;
+        for (long n = exponent; n != 0; n >>>= 1) {
+            if ((n & 1) != 0) {
+                result *= base;
+            }
+            base *= base;
+        }
+        return result;
+    }
+
+    private static ConstInt constant(int value) {
+        return new ConstInt(IRTypes.I32, value);
+    }
+
+    private static class Emitter {
+        private final BasicBlock block;
+        private final NameAllocator names;
+        private Value trips;
+        private Value triangular;
+
+        Emitter(BasicBlock block, NameAllocator names, Value trips) {
+            this.block = block;
+            this.names = names;
+            this.trips = trips;
+        }
+
+        Value intercept(Affine form) {
+            Value value = constant(form.constant);
+            for (var term : form.terms.entrySet()) {
+                value = binary(BinaryOp.ADD, value, scale(term.getKey(), term.getValue()));
+            }
+            return value;
+        }
+
+        Value scale(Value value, int factor) {
+            return binary(BinaryOp.MUL, value, constant(factor));
+        }
+
+        Value triangular() {
+            if (triangular == null) {
+                // t 是无符号行程。乘法前先将偶数因子除以二，保留回绕前的最低 32 位。
+                Value half = binary(BinaryOp.UDIV, trips, constant(2));
+                Value parity = binary(BinaryOp.UREM, trips, constant(2));
+                Value other = binary(BinaryOp.ADD, binary(BinaryOp.SUB, trips, constant(1)), parity);
+                triangular = binary(BinaryOp.MUL, half, other);
+            }
+            return triangular;
+        }
+
+        Value binary(BinaryOp op, Value lhs, Value rhs) {
+            if (lhs instanceof ConstInt a && rhs instanceof ConstInt b) {
+                return ConstantFold.foldBinary(op, IRTypes.I32, a, b);
+            }
+            if (op == BinaryOp.ADD) {
+                if (lhs instanceof ConstInt a && a.getValue() == 0) {
+                    return rhs;
+                }
+                if (rhs instanceof ConstInt b && b.getValue() == 0) {
+                    return lhs;
+                }
+            }
+            if (op == BinaryOp.MUL) {
+                ConstInt c = lhs instanceof ConstInt a ? a : rhs instanceof ConstInt b ? b : null;
+                if (c != null && c.getValue() == 0) {
+                    return c;
+                }
+                if (c != null && c.getValue() == 1) {
+                    return lhs == c ? rhs : lhs;
+                }
+            }
+            BinaryInstr instr = new BinaryInstr(op, lhs, rhs, names.next());
+            block.addInstr(instr);
+            return instr;
+        }
     }
 }

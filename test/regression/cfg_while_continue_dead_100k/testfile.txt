@@ -1,0 +1,15 @@
+int main() {
+    int limit = get_int();
+    int i = 0;
+
+    while (i < limit) {
+        i = i + 1;
+        if (i < 50000) {
+            continue;
+        }
+        continue;
+    }
+
+    printf("%d\n", i);
+    return 0;
+}

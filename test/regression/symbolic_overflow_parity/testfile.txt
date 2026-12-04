@@ -1,0 +1,22 @@
+int main() {
+    int oddTrips = get_int();
+    int evenTrips = get_int();
+    int initial = get_int();
+
+    int i = 0;
+    int odd = initial;
+    while (i < oddTrips) {
+        odd = odd + i * 2147483647;
+        i = i + 1;
+    }
+
+    int j = 0;
+    int even = initial;
+    while (j < evenTrips) {
+        even = even + j * 2147483647;
+        j = j + 1;
+    }
+
+    printf("%d %d %d %d\n", odd, even, i, j);
+    return 0;
+}
