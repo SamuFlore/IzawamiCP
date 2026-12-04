@@ -14,7 +14,7 @@ import static backend.mips.operand.MipsReg.*;
 
 
 /**
- * MIPS peekhole 优化
+ * MIPS peephole 优化
  */
 public class MipsOptimizer {
     public void run(MipsModule module) {

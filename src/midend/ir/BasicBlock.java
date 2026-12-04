@@ -5,6 +5,7 @@ import midend.ir.type.IRTypes;
 import midend.ir.value.Value;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -24,15 +25,40 @@ public class BasicBlock extends Value {
                     "Basic Block is terminated"
             );
         }
+        instr.attachTo(this);
         instructions.add(instr);
     }
 
+
     public void insertInstr(int index, Instruction instr) {
+        if (index < 0 || index > instructions.size()) {
+            throw new IndexOutOfBoundsException(index);
+        }
+        instr.attachTo(this);
         instructions.add(index, instr);
     }
 
     public List<Instruction> getInstructions() {
-        return instructions;
+        return Collections.unmodifiableList(instructions);
+    }
+
+    /**
+     * 删除一条没有被使用的指令
+     */
+    public void removeInstr(Instruction instr) {
+        if (instr.getParent() != this || !instructions.contains(instr)) {
+            throw new IllegalArgumentException(
+                    "Instruction not in this block"
+            );
+        }
+
+        if (instr.hasUses()) {
+            throw new IllegalStateException(
+                    "Instruction still has uses"
+            );
+        }
+        instr.detachFromParent();
+        instructions.remove(instr);
     }
 
     public boolean isTerminated() {
