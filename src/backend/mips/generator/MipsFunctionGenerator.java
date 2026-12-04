@@ -81,6 +81,9 @@ public class MipsFunctionGenerator {
                 if (instr instanceof PhiInstr) {
                     continue;
                 }
+                else if (instr instanceof ICmpInstr cmp && canFuseCompare(cmp)) {
+                    continue;
+                }
                 else if (instr instanceof BranchInstr branch) {
                     genBranch(branch, labels, values, phiCopies);
                 }
