@@ -17,7 +17,9 @@ import java.util.*;
  * 函数内联
  */
 public class FunctionInliner {
-
+    /**
+     * magic number
+     */
     private static final int MAX_CALLEE_INSTRS = 48;
     private static final int MAX_CALLEE_BLOCKS = 12;
     private static final int MAX_CALLER_GROWTH = 192;

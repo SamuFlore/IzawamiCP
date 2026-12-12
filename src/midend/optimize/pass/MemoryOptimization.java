@@ -22,10 +22,10 @@ public class MemoryOptimization {
     private final AliasAnalysis alias = new AliasAnalysis();
 
     /**
-     * 模块级全局对象内存优化：
      * 1. 只读全局标量替换为常量；
-     * 2. 只读全局数组的常量下标读取替换为常量（受 optim.objectMemory 控制）；
-     * 3. 全模块只写不读且未逃逸的全局对象消除死存储（受 optim.objectMemory 控制）。
+     * 2. 只读全局数组的常量下标读取替换为常量；
+     * 3. 删除只写不读的变量
+     * 4. Load / Store 转发
      */
     public boolean foldGlobals(IRModule module) {
         boolean changed = false;

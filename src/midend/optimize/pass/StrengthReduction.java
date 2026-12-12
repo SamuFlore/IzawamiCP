@@ -10,6 +10,9 @@ import midend.optimize.analysis.*;
 
 import java.util.*;
 
+/**
+ * 乘法转加法，减少计算地址
+ */
 public class StrengthReduction {
 
     public boolean run(Function func) {

@@ -108,6 +108,9 @@ public class ConstArithmetic {
         return true;
     }
 
+    /**
+     * 乘法转左移
+     */
     private boolean tryTwoShiftMultiply(BinaryInstr instr, Value operand, long magnitude) {
         long low = Long.lowestOneBit(magnitude);
         boolean plus = isPowerOfTwo(magnitude - low);
@@ -126,6 +129,9 @@ public class ConstArithmetic {
         return true;
     }
 
+    /**
+     * 除法转乘法或右移
+     */
     private boolean tryDivRem(BinaryInstr instr) {
         if (!(instr.getOperand2() instanceof ConstInt constant)) {
             return false;

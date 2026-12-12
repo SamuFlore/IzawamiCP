@@ -9,6 +9,10 @@ import midend.optimize.analysis.LoopAnalysis;
 
 import java.util.*;
 
+/**
+ * 优化无用的跳转
+ */
+
 /** 按循环深度选择顺序执行的边，保留 IR 的 CFG 和块顺序。 */
 final class MipsBlockLayout {
     private record Edge(BasicBlock from, BasicBlock to, int depth, int priority,

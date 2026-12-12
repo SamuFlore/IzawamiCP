@@ -20,6 +20,9 @@ import java.util.*;
  */
 public class GVN {
 
+    /**
+     * 键：操作数、操作符、类型
+     */
     private record ExprKey(Object op, IRType type, List<Value> operands) {}
     private DominatorTree tree;
     private final Map<ExprKey, Instruction> available = new HashMap<>();

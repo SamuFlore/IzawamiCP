@@ -22,6 +22,9 @@ import static backend.mips.instruction.MipsOpcode.*;
 import static backend.mips.operand.MipsReg.*;
 import static backend.mips.value.ValueAccess.constantRegisterValue;
 
+/**
+ * 优化：立即数优化，简化分支指令
+ */
 
 /**
  * MIPS 指令生成

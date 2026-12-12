@@ -18,6 +18,10 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
+ * 优化：已经分配寄存器的变量不分配栈空间，只保存实际使用的寄存器值，叶子函数不保存 ra，一次性分配好栈空间
+ */
+
+/**
  * 计算一个函数所需要的栈空间布局
  */
 public class FramePlanner {

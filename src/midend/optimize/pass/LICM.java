@@ -1,4 +1,3 @@
-
 package midend.optimize.pass;
 
 import midend.ir.BasicBlock;

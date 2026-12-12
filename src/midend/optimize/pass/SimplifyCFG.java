@@ -10,6 +10,10 @@ import midend.optimize.analysis.CFG;
 
 import java.util.*;
 
+/**
+ * 消除常量条件跳转，删除不可达/空基本块，合并基本块
+ */
+
 public class SimplifyCFG {
 
     public boolean run(Function function) {
