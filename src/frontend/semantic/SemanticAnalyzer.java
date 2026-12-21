@@ -212,16 +212,21 @@ public class SemanticAnalyzer {
 
         for (Node child : decl.getChildren()) {
             if (child instanceof VarDef def) {
-                Token ident = findToken(def, TokenType.IDENFR);
-                boolean isArray = hasToken(def, TokenType.LBRACK);
-                ValueType type = getValueType(bType, isArray);
-
-                Symbol symbol = Symbol.varSym(ident.getContent(), type, isStatic, ident.getLine());
-                addSymbol(symbol, def);
-                checkArrayLength(def);
-                visit(def);
+                visitVarDef(bType, def, isStatic);
             }
         }
+    }
+
+    private void visitVarDef(BType bType, VarDef def, boolean isStatic) {
+        Token ident = findToken(def, TokenType.IDENFR);
+        boolean isArray = hasToken(def, TokenType.LBRACK);
+        ValueType type = getValueType(bType, isArray);
+
+        Symbol symbol = Symbol.varSym(ident.getContent(), type, isStatic, ident.getLine());
+
+        addSymbol(symbol, def);
+        checkArrayLength(def);
+        visit(def);
     }
 
     private void visitFuncDef(FuncDef func) {

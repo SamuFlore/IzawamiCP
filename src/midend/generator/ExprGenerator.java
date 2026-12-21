@@ -440,7 +440,7 @@ public class ExprGenerator {
         BasicBlock falseBlock = context.newBlock("select.false");
         BasicBlock endBlock = context.newBlock("select.end");
 
-        builder.buildBr(cond, trueBlock, falseBlock);
+        builder.buildBr(toI1(cond), trueBlock, falseBlock);
 
         builder.setInsertPoint(trueBlock);
         builder.buildStore(a, ptr);
