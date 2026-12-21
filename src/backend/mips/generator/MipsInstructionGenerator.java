@@ -76,7 +76,7 @@ public class MipsInstructionGenerator {
 
 
     private void genBinary(BinaryInstr instr) {
-        if (CPConfig.ENABLE_MIPS_GEN_OPTIM
+        if (CPConfig.ENABLE_CONST_ARITH
                 && constArithmetic.tryOptimize(instr)) {
             return;
         }
@@ -368,7 +368,7 @@ public class MipsInstructionGenerator {
     }
 
     private void genGEP(GEPInstr instr) {
-        if (CPConfig.ENABLE_MIPS_GEN_OPTIM) {
+        if (CPConfig.ENABLE_GEP_OPTIM) {
             genGEPOptimized(instr);
         }
         else {

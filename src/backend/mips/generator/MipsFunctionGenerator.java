@@ -374,7 +374,7 @@ public class MipsFunctionGenerator {
     }
 
     private boolean canFuseCompare(ICmpInstr cmp) {
-        if (!CPConfig.ENABLE_MIPS_GEN_OPTIM || cmp.getUses().size() != 1) {
+        if (!CPConfig.ENABLE_BRANCH_FUSION || cmp.getUses().size() != 1) {
             return false;
         }
 
