@@ -1,4 +1,3 @@
-
 package midend.optimize.pass;
 
 import config.CPConfig;
@@ -126,6 +125,7 @@ public class ConstantFold {
                 }
                 yield null;
             }
+            default -> null;
         };
     }
     /**
@@ -292,7 +292,7 @@ public class ConstantFold {
             return null;
         }
 
-        long result = switch (op) {
+        Long result = switch (op) {
             case ADD -> lhs + rhs;
             case SUB -> lhs - rhs;
             case MUL -> lhs * rhs;
@@ -302,9 +302,10 @@ public class ConstantFold {
 
             case UDIV -> lhs / rhs;
             case UREM -> lhs % rhs;
+            default -> null;
         };
 
-        return constant(type, result);
+        return result == null ? null : constant(type, result);
     }
 
 

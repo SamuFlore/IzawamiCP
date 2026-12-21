@@ -118,6 +118,13 @@ public class MipsInstructionGenerator {
             case ADD -> emitter.emit(ADDU, dst, lhs, rhs);
             case SUB -> emitter.emit(SUBU, dst, lhs, rhs);
             case MUL -> emitter.emit(MUL, dst, lhs, rhs);
+            case AND -> emitter.emit(AND, dst, lhs, rhs);
+            case OR  -> emitter.emit(OR, dst, lhs, rhs);
+            case XOR -> emitter.emit(XOR, dst, lhs, rhs);
+
+            case SHL  -> emitter.emit(SLLV, dst, lhs, rhs);
+            case LSHR -> emitter.emit(SRLV, dst, lhs, rhs);
+            case ASHR -> emitter.emit(SRAV, dst, lhs, rhs);
 
             case SDIV -> {
                 emitter.emit(DIV, lhs, rhs);
@@ -138,6 +145,9 @@ public class MipsInstructionGenerator {
                 emitter.emit(DIVU, lhs, rhs);
                 emitter.emit(MFHI, dst);
             }
+            default -> throw new UnsupportedOperationException(
+                "Unsupported binary operation: " + instr.getOp()
+            );
         }
         values.storeValue(instr, dst);
     }

@@ -22,7 +22,33 @@ public enum BinaryOp {
     /**
      * 无符号取余
      */
-    UREM("urem");
+    UREM("urem"),
+
+    /**
+     * 按位与
+     */
+    AND("and"),
+    /**
+     * 按位或
+     */
+    OR("or"),
+    /**
+     * 按位异或
+     */
+    XOR("xor"),
+
+    /**
+     * 左移
+     */
+    SHL("shl"),
+    /**
+     * 逻辑右移
+     */
+    LSHR("lshr"),
+    /**
+     * 算术右移
+     */
+    ASHR("ashr");
 
     private final String opcode;
 

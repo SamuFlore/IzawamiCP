@@ -147,6 +147,7 @@ public class FunctionEffects {
         return switch (instr.getOp()) {
             case ADD, SUB, MUL -> true;
             case SDIV, SREM, UDIV, UREM -> hasSafeDivisor(instr);
+            default -> false;
         };
     }
 

@@ -433,4 +433,25 @@ public class ExprGenerator {
         return builder.buildICmp(ICmpPredicate.NE, value, new ConstInt(type, 0));
     }
 
+    private Value selectValue(Value cond, Value a, Value b) {
+        Value ptr = builder.buildAlloca(a.getType());
+
+        BasicBlock trueBlock = context.newBlock("select.true");
+        BasicBlock falseBlock = context.newBlock("select.false");
+        BasicBlock endBlock = context.newBlock("select.end");
+
+        builder.buildBr(cond, trueBlock, falseBlock);
+
+        builder.setInsertPoint(trueBlock);
+        builder.buildStore(a, ptr);
+        builder.buildBr(endBlock);
+
+        builder.setInsertPoint(falseBlock);
+        builder.buildStore(b, ptr);
+        builder.buildBr(endBlock);
+
+        builder.setInsertPoint(endBlock);
+        return builder.buildLoad(ptr);
+    }
+
 }

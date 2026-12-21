@@ -26,6 +26,9 @@ public enum MipsOpcode {
     SLL("sll"),
     SRL("srl"),
     SRA("sra"),
+    SLLV("sllv"),
+    SRLV("srlv"),
+    SRAV("srav"),
 
     // 比较
     SLT("slt"),
