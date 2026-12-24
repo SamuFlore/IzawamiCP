@@ -544,8 +544,7 @@ public class SemanticAnalyzer {
         if (left == ValueType.ERROR || right == ValueType.ERROR) {
             return;
         }
-        if (left != right || !isIntOrChar(left)) {
-            // e error：对数组整体赋值
+        if (left != right) {
             Token assign = findToken(stmt, TokenType.ASSIGN);
             errorHandler.addError(
                     assign.getLine(),
