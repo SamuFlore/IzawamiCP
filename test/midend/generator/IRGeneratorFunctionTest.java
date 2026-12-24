@@ -74,9 +74,9 @@ public class IRGeneratorFunctionTest {
                 }
                 """);
 
-        expect(ir, "define i32 @answer()");
+        expect(ir, "define i32 @.sysy.answer()");
         expect(ir, "ret i32 42");
-        expect(ir, "call i32 @answer()");
+        expect(ir, "call i32 @.sysy.answer()");
     }
 
     @Test
@@ -91,11 +91,11 @@ public class IRGeneratorFunctionTest {
                 }
                 """);
 
-        expect(ir, "define i32 @add(i32 %0, i32 %1)");
+        expect(ir, "define i32 @.sysy.add(i32 %0, i32 %1)");
         expect(ir, "store i32 %0");
         expect(ir, "store i32 %1");
         expect(ir, "add i32");
-        expect(ir, "call i32 @add(i32 3, i32 4)");
+        expect(ir, "call i32 @.sysy.add(i32 3, i32 4)");
     }
 
     @Test
@@ -110,9 +110,9 @@ public class IRGeneratorFunctionTest {
                 }
                 """);
 
-        expect(ir, "define i8 @identity(i8 %0)");
+        expect(ir, "define i8 @.sysy.identity(i8 %0)");
         expect(ir, "ret i8");
-        expect(ir, "call i8 @identity(i8 65)");
+        expect(ir, "call i8 @.sysy.identity(i8 65)");
         expect(ir, "zext i8");
     }
 
@@ -129,8 +129,8 @@ public class IRGeneratorFunctionTest {
                 }
                 """);
 
-        expect(ir, "define void @nothing()");
-        expect(ir, "call void @nothing()");
+        expect(ir, "define void @.sysy.nothing()");
+        expect(ir, "call void @.sysy.nothing()");
         expect(ir, "ret void");
     }
 
@@ -148,9 +148,9 @@ public class IRGeneratorFunctionTest {
                 }
                 """);
 
-        expect(ir, "define void @output(i32 %0)");
+        expect(ir, "define void @.sysy.output(i32 %0)");
         expect(ir, "call void @put_int(i32");
-        expect(ir, "call void @output(i32 7)");
+        expect(ir, "call void @.sysy.output(i32 7)");
 
         // 显式 return 不应再重复追加 ret void
         assertEquals(1, count(ir, "ret void"));
@@ -169,10 +169,10 @@ public class IRGeneratorFunctionTest {
                 }
                 """);
 
-        expect(ir, "define i32 @recurse(i32 %0)");
-        expect(ir, "call i32 @recurse(i32");
+        expect(ir, "define i32 @.sysy.recurse(i32 %0)");
+        expect(ir, "call i32 @.sysy.recurse(i32");
 
-        assertFalse(ir.contains("declare i32 @recurse("));
+        assertFalse(ir.contains("declare i32 @.sysy.recurse("));
     }
 
     @Test
@@ -187,8 +187,8 @@ public class IRGeneratorFunctionTest {
                 }
                 """);
 
-        expect(ir, "define i32 @add(");
-        assertEquals(2, count(ir, "call i32 @add("));
+        expect(ir, "define i32 @.sysy.add(");
+        assertEquals(2, count(ir, "call i32 @.sysy.add("));
     }
 
     @Test
@@ -204,9 +204,9 @@ public class IRGeneratorFunctionTest {
                 }
                 """);
 
-        expect(ir, "define i32 @second(i32* %0)");
+        expect(ir, "define i32 @.sysy.second(i32* %0)");
         expect(ir, "getelementptr i32, i32* %0, i32 1");
-        expect(ir, "call i32 @second(i32* ");
+        expect(ir, "call i32 @.sysy.second(i32* ");
     }
 
     @Test
@@ -226,10 +226,10 @@ public class IRGeneratorFunctionTest {
                 }
                 """);
 
-        expect(ir, "define i32 @head(i32* %0)");
-        expect(ir, "define i32 @forward(i32* %0)");
-        expect(ir, "call i32 @head(i32* %0)");
-        expect(ir, "call i32 @forward(i32* ");
+        expect(ir, "define i32 @.sysy.head(i32* %0)");
+        expect(ir, "define i32 @.sysy.forward(i32* %0)");
+        expect(ir, "call i32 @.sysy.head(i32* %0)");
+        expect(ir, "call i32 @.sysy.forward(i32* ");
     }
 
     @Test
@@ -246,10 +246,10 @@ public class IRGeneratorFunctionTest {
                 }
                 """);
 
-        expect(ir, "define void @change(i32* %0)");
+        expect(ir, "define void @.sysy.change(i32* %0)");
         expect(ir, "getelementptr i32, i32* %0, i32 0");
         expect(ir, "store i32 7");
-        expect(ir, "call void @change(i32* ");
+        expect(ir, "call void @.sysy.change(i32* ");
     }
 
     @Test
@@ -265,9 +265,9 @@ public class IRGeneratorFunctionTest {
                 }
                 """);
 
-        expect(ir, "define i8 @first(i8* %0)");
+        expect(ir, "define i8 @.sysy.first(i8* %0)");
         expect(ir, "getelementptr i8, i8* %0, i32 0");
-        expect(ir, "call i8 @first(i8* ");
+        expect(ir, "call i8 @.sysy.first(i8* ");
     }
 
     @Test
@@ -300,10 +300,10 @@ public class IRGeneratorFunctionTest {
                 }
                 """);
 
-        expect(ir, "@global = global i32 10");
-        expect(ir, "define i32 @increase(i32 %0)");
-        expect(ir, "load i32, i32* @global");
-        expect(ir, "call i32 @increase(i32 5)");
+        expect(ir, "@.sysy.global = global i32 10");
+        expect(ir, "define i32 @.sysy.increase(i32 %0)");
+        expect(ir, "load i32, i32* @.sysy.global");
+        expect(ir, "call i32 @.sysy.increase(i32 5)");
     }
 
     @Test
@@ -322,7 +322,7 @@ public class IRGeneratorFunctionTest {
                 }
                 """);
 
-        expect(ir, "define i32 @f(i32 %0)");
+        expect(ir, "define i32 @.sysy.f(i32 %0)");
         expect(ir, "store i32 %0");
         expect(ir, "store i32 2");
         expect(ir, "call void @put_int(i32");
@@ -346,9 +346,9 @@ public class IRGeneratorFunctionTest {
                 """);
 
         expect(ir, "@.static.0.x = global i32 3");
-        expect(ir, "define i32 @next()");
+        expect(ir, "define i32 @.sysy.next()");
         expect(ir, "load i32, i32* @.static.0.x");
         expect(ir, "store i32");
-        expect(ir, "call i32 @next()");
+        expect(ir, "call i32 @.sysy.next()");
     }
 }

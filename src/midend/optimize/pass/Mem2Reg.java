@@ -15,6 +15,8 @@ import java.util.*;
 
 public class Mem2Reg {
 
+    private record RenameTask(BasicBlock block, Value incoming) {}
+
     private CFG cfg;
     private DominatorTree tree;
 
@@ -160,7 +162,21 @@ public class Mem2Reg {
     }
 
 
-    private void rename(AllocaInstr alloca, BasicBlock block, Value current, Map<BasicBlock, PhiInstr> phis) {
+    private void rename(AllocaInstr alloca, BasicBlock root, Value initial, Map<BasicBlock, PhiInstr> phis) {
+        Deque<RenameTask> pending = new ArrayDeque<>();
+        pending.push(new RenameTask(root, initial));
+        while (!pending.isEmpty()) {
+            RenameTask task = pending.pop();
+            BasicBlock block = task.block();
+            Value outgoing = renameBlock(alloca, block, task.incoming(), phis);
+            List<BasicBlock> children = new ArrayList<>(tree.getChildren(block));
+            for (int i = children.size() - 1; i >= 0; i--) {
+                pending.push(new RenameTask(children.get(i), outgoing));
+            }
+        }
+    }
+
+    private Value renameBlock(AllocaInstr alloca, BasicBlock block, Value current, Map<BasicBlock, PhiInstr> phis) {
         // Phi 是进入当前基本块后的新版本
         if (phis.containsKey(block)) {
             current = phis.get(block);
@@ -186,10 +202,7 @@ public class Mem2Reg {
             }
         }
 
-        // 沿支配树递归，而不是沿 CFG
-        for (BasicBlock child : tree.getChildren(block)) {
-            rename(alloca, child, current, phis);
-        }
+        return current;
     }
 
 

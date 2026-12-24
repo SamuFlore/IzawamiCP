@@ -183,7 +183,7 @@ public class PrintGeneratorTest {
         );
 
         int callSide = mainIR.indexOf(
-                "call i32 @side()"
+                "call i32 @.sysy.side()"
         );
 
         int callText = mainIR.indexOf(
@@ -235,7 +235,7 @@ public class PrintGeneratorTest {
                 }
                 """));
 
-        assertTrue(ir.contains("define void @display(i8* %0)"));
+        assertTrue(ir.contains("define void @.sysy.display(i8* %0)"));
         assertTrue(ir.contains("call void @put_string(i8* %0)"));
     }
 }

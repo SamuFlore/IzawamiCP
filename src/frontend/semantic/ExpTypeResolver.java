@@ -2,11 +2,13 @@ package frontend.semantic;
 
 import frontend.ast.Node;
 import frontend.ast.decl.BType;
+import frontend.ast.exp.AddExp;
 import frontend.ast.exp.EqExp;
 import frontend.ast.exp.Exp;
 import frontend.ast.exp.LAndExp;
 import frontend.ast.exp.LOrExp;
 import frontend.ast.exp.LVal;
+import frontend.ast.exp.MulExp;
 import frontend.ast.exp.PrimaryExp;
 import frontend.ast.exp.RelExp;
 import frontend.ast.exp.UnaryExp;
@@ -19,16 +21,25 @@ import frontend.semantic.symbol.SymbolManager;
 import frontend.semantic.symbol.SymbolType;
 
 import java.util.ArrayList;
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
 public class ExpTypeResolver {
     private SymbolManager symbolManager;
     private Map<String, Symbol> builtInFuncs;
+    private final Map<Node, ValueType> binaryTypes;
 
     public ExpTypeResolver(SymbolManager symbolManager, Map<String, Symbol> builtInFuncs) {
+        this(symbolManager, builtInFuncs, false);
+    }
+
+    ExpTypeResolver(SymbolManager symbolManager, Map<String, Symbol> builtInFuncs, boolean cacheTypes) {
         this.symbolManager = symbolManager;
         this.builtInFuncs = builtInFuncs;
+        this.binaryTypes = cacheTypes ? new IdentityHashMap<>() : null;
     }
 
     // 类型推导入口
@@ -36,6 +47,10 @@ public class ExpTypeResolver {
     public ValueType infer(Node node) {
         if (node == null) {
             return ValueType.ERROR;
+        }
+
+        if (isBinaryExp(node)) {
+            return inferBinaryChain(node);
         }
 
         // 数字、字符
@@ -72,23 +87,52 @@ public class ExpTypeResolver {
             return infer(operands.get(0));
         }
 
-        if (operands.size() == 2) {
-            ValueType left = infer(operands.get(0));
-            ValueType right = infer(operands.get(1));
-
-            if (!isIntOrChar(left) || left != right) {
-                return ValueType.ERROR;
-            }
-
-            if (node instanceof RelExp // 逻辑表达式返回 int
-                    || node instanceof EqExp
-                    || node instanceof LAndExp
-                    || node instanceof LOrExp) {
-                return ValueType.INT;
-            }
-            return left;
-        }
         return ValueType.ERROR;
+    }
+
+    static boolean isBinaryExp(Node node) {
+        return node instanceof AddExp || node instanceof MulExp || node instanceof RelExp
+                || node instanceof EqExp || node instanceof LAndExp || node instanceof LOrExp;
+    }
+
+    private ValueType inferBinaryChain(Node node) {
+        Deque<Node> pending = new ArrayDeque<>();
+        ValueType type = null;
+        while (type == null) {
+            type = binaryTypes == null ? null : binaryTypes.get(node);
+            if (type != null) {
+                break;
+            }
+            List<Node> children = node.getChildren();
+            if (children.size() == 1) {
+                type = infer(children.get(0));
+                rememberType(node, type);
+            }
+            else {
+                pending.push(node);
+                node = children.get(0);
+            }
+        }
+        while (!pending.isEmpty()) {
+            Node op = pending.pop();
+            ValueType right = infer(op.getChildren().get(2));
+            if (type != right || !isIntOrChar(type)) {
+                type = ValueType.ERROR;
+            }
+            else if (op instanceof RelExp || op instanceof EqExp
+                    || op instanceof LAndExp || op instanceof LOrExp) {
+                type = ValueType.INT;
+            }
+            rememberType(op, type);
+        }
+        return type;
+    }
+
+    private void rememberType(Node node, ValueType type) {
+        // 分析器中每个表达式节点只属于一个词法作用域。
+        if (binaryTypes != null) {
+            binaryTypes.put(node, type);
+        }
     }
 
     private ValueType inferLVal(LVal lval) {

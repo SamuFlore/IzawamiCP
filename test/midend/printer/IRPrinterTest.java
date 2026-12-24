@@ -137,28 +137,28 @@ public class IRPrinterTest {
         String actual = new IRPrinter().print(module);
 
         String expected = """
-                @g = global i32 10
-                @c = constant i8 65
-                @arr = global [5 x i32] zeroinitializer
+                @.sysy.g = global i32 10
+                @.sysy.c = constant i8 65
+                @.sysy.arr = global [5 x i32] zeroinitializer
 
                 declare i32 @get_int()
 
                 declare void @get_string(i8* %0, i32 %1)
 
-                define i32 @calc(i32 %0, i32 %1) {
+                define i32 @.sysy.calc(i32 %0, i32 %1) {
                 entry:
                 \t%ptr = alloca i32
                 \tstore i32 %0, i32* %ptr
                 \t%a = load i32, i32* %ptr
-                \t%b = load i32, i32* @g
+                \t%b = load i32, i32* @.sysy.g
                 \t%sum = add i32 %a, %b
                 \t%result = mul i32 %sum, %1
                 \tret i32 %result
                 }
 
-                define void @reset() {
+                define void @.sysy.reset() {
                 entry:
-                \tstore i32 0, i32* @g
+                \tstore i32 0, i32* @.sysy.g
                 \tret void
                 }
 

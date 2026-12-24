@@ -11,8 +11,12 @@ import frontend.semantic.symbol.Symbol;
 import midend.builder.IRBuilder;
 import midend.generator.binding.IRBinding;
 import midend.generator.binding.IRBindingTable;
+import midend.ir.BasicBlock;
 import midend.ir.GlobalVar;
 import midend.ir.IRModule;
+import midend.ir.instruction.BinaryOp;
+import midend.ir.instruction.ICmpPredicate;
+import midend.ir.instruction.PhiInstr;
 import midend.ir.type.ArrayType;
 import midend.ir.type.IRType;
 import midend.ir.type.IRTypes;
@@ -24,6 +28,9 @@ import static midend.generator.ASTUtils.findChild;
 import java.util.List;
 
 public class DeclGenerator {
+    private static final int ZERO_STORES_PER_ITERATION = 32;
+    private static final int ZERO_LOOP_THRESHOLD = 256;
+    private final IRGenContext context;
     private ExprGenerator expr;
     private IRBuilder builder;
     private SemanticModel semanticModel;
@@ -33,6 +40,7 @@ public class DeclGenerator {
     private int staticCounter;
 
     public DeclGenerator(IRGenContext context, ExprGenerator expr) {
+        this.context = context;
         this.expr = expr;
         this.builder = context.getBuilder();
         this.semanticModel = context.getSemanticModel();
@@ -284,26 +292,25 @@ public class DeclGenerator {
             }
         }
 
-        // 显式初始化数组的剩余元素置 0
-
-        while (index < type.getLen()) {
-            Value elementPtr = expr.genArrayElementAddr(ptr, new ConstInt(IRTypes.I32, index));
-
-            builder.buildStore(new ConstInt(elementType, 0), elementPtr);
-
-            index++;
-        }
+        zeroArrayTail(ptr, elementType, index, type.getLen());
     }
 
     private void storeConstArray(Value ptr, Const initializer) {
         if (initializer instanceof ConstArray array) {
             List<Const> elements = array.getElements();
+            int explicit = elements.size();
+            while (explicit > 0 && elements.get(explicit - 1) instanceof ConstInt value
+                    && value.getValue() == 0) {
+                explicit--;
+            }
 
-            for (int i = 0; i < elements.size(); i++) {
+            for (int i = 0; i < explicit; i++) {
                 Value elementPtr = expr.genArrayElementAddr(ptr, new ConstInt(IRTypes.I32, i));
 
                 builder.buildStore(elements.get(i), elementPtr);
             }
+            IntegerType elementType = (IntegerType) ((ArrayType) array.getType()).getElemType();
+            zeroArrayTail(ptr, elementType, explicit, elements.size());
 
             return;
         }
@@ -325,5 +332,47 @@ public class DeclGenerator {
         );
     }
 
+    private void zeroArrayTail(Value array, IntegerType type, long start, long end) {
+        ConstInt zero = new ConstInt(type, 0);
+        if (end - start < ZERO_LOOP_THRESHOLD) {
+            for (long index = start; index < end; index++) {
+                builder.buildStore(zero, expr.genArrayElementAddr(array, new ConstInt(IRTypes.I32, index)));
+            }
+            return;
+        }
+
+        // 小尾部仍用直接存储，大段补零用固定大小的循环体。
+        long remaining = end - start;
+        long groups = remaining / ZERO_STORES_PER_ITERATION;
+        long limit = start + groups * ZERO_STORES_PER_ITERATION;
+        for (long index = limit; index < end; index++) {
+            builder.buildStore(zero, expr.genArrayElementAddr(array, new ConstInt(IRTypes.I32, index)));
+        }
+
+        Value first = expr.genArrayElementAddr(array, new ConstInt(IRTypes.I32, start));
+        BasicBlock entry = builder.getCurBlock();
+        BasicBlock loop = context.newBlock("array.zero");
+        BasicBlock done = context.newBlock("array.zero.end");
+        builder.buildBr(loop);
+        builder.setInsertPoint(loop);
+
+        PhiInstr cursor = builder.buildPhi(first.getType());
+        PhiInstr count = builder.buildPhi(IRTypes.I32);
+        cursor.addIncoming(first, entry);
+        count.addIncoming(new ConstInt(IRTypes.I32, groups), entry);
+        for (int offset = 0; offset < ZERO_STORES_PER_ITERATION; offset++) {
+            Value element = offset == 0 ? cursor
+                    : builder.buildGEP(cursor, List.of(new ConstInt(IRTypes.I32, offset)));
+            builder.buildStore(zero, element);
+        }
+
+        Value next = builder.buildGEP(cursor, List.of(new ConstInt(IRTypes.I32, ZERO_STORES_PER_ITERATION)));
+        Value left = builder.buildBinary(BinaryOp.SUB, count, new ConstInt(IRTypes.I32, 1));
+        Value more = builder.buildICmp(ICmpPredicate.NE, left, new ConstInt(IRTypes.I32, 0));
+        cursor.addIncoming(next, loop);
+        count.addIncoming(left, loop);
+        builder.buildBr(more, loop, done);
+        builder.setInsertPoint(done);
+    }
 
 }

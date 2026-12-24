@@ -1,4 +1,3 @@
-
 package midend.optimize.analysis;
 
 import midend.ir.BasicBlock;
@@ -6,34 +5,33 @@ import midend.ir.BasicBlock;
 import java.util.*;
 
 /**
- * 支配关系、支配树与支配边界
+ * 支配关系、支配树与支配边界。直接支配者通过逆后序迭代求解。
  */
 public class DominatorTree {
+    private record Walk(BasicBlock block, Iterator<BasicBlock> successors) {}
+
     private final CFG cfg;
-
-    // Dom 集合
-    private final Map<BasicBlock, Set<BasicBlock>> dominators = new LinkedHashMap<>();
-
-    // 直接支配者
-    private final Map<BasicBlock, BasicBlock> idoms = new LinkedHashMap<>();
-
-    // 支配树中的子节点
-    private final Map<BasicBlock, Set<BasicBlock>> children = new LinkedHashMap<>();
-
-    // 支配边界
-    private final Map<BasicBlock, Set<BasicBlock>> frontiers = new LinkedHashMap<>();
+    private final Map<BasicBlock, BasicBlock> idoms = new IdentityHashMap<>();
+    private final Map<BasicBlock, Set<BasicBlock>> children = new IdentityHashMap<>();
+    private final Map<BasicBlock, Integer> entryOrder = new IdentityHashMap<>();
+    private final Map<BasicBlock, Integer> exitOrder = new IdentityHashMap<>();
+    private Map<BasicBlock, Set<BasicBlock>> frontiers;
 
     public DominatorTree(CFG cfg) {
         this.cfg = cfg;
-
-        computeDominators();
         computeIDoms();
         buildTree();
-        computeFrontiers();
+        numberSubtrees();
     }
 
     public Set<BasicBlock> getDominators(BasicBlock block) {
-        return dominators.get(block);
+        Set<BasicBlock> dominators = new LinkedHashSet<>();
+        if (entryOrder.containsKey(block)) {
+            for (BasicBlock current = block; current != null; current = idoms.get(current)) {
+                dominators.add(current);
+            }
+        }
+        return dominators;
     }
 
     public BasicBlock getIDom(BasicBlock block) {
@@ -41,139 +39,139 @@ public class DominatorTree {
     }
 
     public Set<BasicBlock> getChildren(BasicBlock block) {
-        return children.get(block);
+        return children.getOrDefault(block, Set.of());
     }
 
     public Set<BasicBlock> getFrontier(BasicBlock block) {
-        return frontiers.get(block);
+        if (frontiers == null) {
+            computeFrontiers();
+        }
+        return frontiers.getOrDefault(block, Set.of());
     }
 
     public boolean dominates(BasicBlock a, BasicBlock b) {
-        return dominators.get(b).contains(a);
+        Integer startA = entryOrder.get(a);
+        Integer startB = entryOrder.get(b);
+        return startA != null && startB != null
+                && startA <= startB && startB < exitOrder.get(a);
     }
 
     public BasicBlock getEntry() {
         return cfg.getEntry();
     }
 
-    // HELPER //
-
-    private void computeDominators() {
-        List<BasicBlock> blocks = cfg.getFunction().getBasicBlocks();
-
+    private List<BasicBlock> reversePostorder() {
+        List<BasicBlock> order = new ArrayList<>();
+        Set<BasicBlock> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        Deque<Walk> stack = new ArrayDeque<>();
         BasicBlock entry = cfg.getEntry();
 
-        // 初始化
-        for (BasicBlock block : blocks) {
-            Set<BasicBlock> dom = new LinkedHashSet<>();
-
-            if (block == entry) {
-                dom.add(entry);
+        seen.add(entry);
+        stack.push(new Walk(entry, cfg.getSuccessors(entry).iterator()));
+        while (!stack.isEmpty()) {
+            Walk current = stack.peek();
+            if (current.successors().hasNext()) {
+                BasicBlock successor = current.successors().next();
+                if (seen.add(successor)) {
+                    stack.push(new Walk(successor, cfg.getSuccessors(successor).iterator()));
+                }
             }
             else {
-                dom.addAll(blocks);
+                order.add(stack.pop().block());
             }
-
-            dominators.put(block, dom);
         }
-        // 迭代至不动点
-        boolean changed;
+        Collections.reverse(order);
+        return order;
+    }
 
+    private void computeIDoms() {
+        List<BasicBlock> order = reversePostorder();
+        Map<BasicBlock, Integer> ranks = new IdentityHashMap<>();
+        for (int i = 0; i < order.size(); i++) {
+            ranks.put(order.get(i), i);
+        }
+
+        BasicBlock entry = order.get(0);
+        idoms.put(entry, entry);
+        boolean changed;
         do {
             changed = false;
-
-            for (BasicBlock block : blocks) {
-                if (block == entry) {
-                    continue;
-                }
-
-                Set<BasicBlock> newDom = new LinkedHashSet<>(blocks);
-
-                // 对所有前驱的 Dom 集合取交集
+            for (int i = 1; i < order.size(); i++) {
+                BasicBlock block = order.get(i);
+                BasicBlock candidate = null;
                 for (BasicBlock pred : cfg.getPredecessors(block)) {
-                    newDom.retainAll(dominators.get(pred));
+                    if (idoms.containsKey(pred)) {
+                        candidate = candidate == null ? pred : intersect(candidate, pred, ranks);
+                    }
                 }
-
-                // 每个基本块都支配自身
-                newDom.add(block);
-
-                if (!newDom.equals(dominators.get(block))) {
-                    dominators.put(block, newDom);
+                if (idoms.get(block) != candidate) {
+                    idoms.put(block, candidate);
                     changed = true;
                 }
             }
         } while (changed);
+        idoms.remove(entry);
     }
 
-    /**
-     * 计算直接支配者
-     */
-    private void computeIDoms() {
-        for (BasicBlock block : cfg.getFunction().getBasicBlocks()) {
-
-            BasicBlock idom = null;
-            int maxDepth = 0;
-
-            for (BasicBlock dom : dominators.get(block)) {
-                // 仅考虑严格支配者
-                if (dom == block) {
-                    continue;
-                }
-
-                int depth = dominators.get(dom).size();
-
-                if (depth > maxDepth) {
-                    maxDepth = depth;
-                    idom = dom;
-                }
+    private BasicBlock intersect(BasicBlock a, BasicBlock b, Map<BasicBlock, Integer> ranks) {
+        while (a != b) {
+            if (ranks.get(a) > ranks.get(b)) {
+                a = idoms.get(a);
             }
-
-            idoms.put(block, idom);
+            else {
+                b = idoms.get(b);
+            }
         }
+        return a;
     }
-
 
     private void buildTree() {
-        List<BasicBlock> blocks = cfg.getFunction().getBasicBlocks();
-
-        for (BasicBlock block : blocks) {
-            children.put(block, new LinkedHashSet<>());
-        }
-
-        for (BasicBlock block : blocks) {
-            if (block != cfg.getEntry()) {
-                children.get(idoms.get(block)).add(block);
+        for (BasicBlock block : cfg.getFunction().getBasicBlocks()) {
+            BasicBlock parent = idoms.get(block);
+            if (parent != null) {
+                children.computeIfAbsent(parent, ignored -> new LinkedHashSet<>()).add(block);
             }
         }
     }
 
+    private void numberSubtrees() {
+        Deque<Walk> stack = new ArrayDeque<>();
+        BasicBlock entry = cfg.getEntry();
+        int next = 0;
+        entryOrder.put(entry, next++);
+        stack.push(new Walk(entry, getChildren(entry).iterator()));
+
+        while (!stack.isEmpty()) {
+            Walk current = stack.peek();
+            if (current.successors().hasNext()) {
+                BasicBlock child = current.successors().next();
+                entryOrder.put(child, next++);
+                stack.push(new Walk(child, getChildren(child).iterator()));
+            }
+            else {
+                exitOrder.put(stack.pop().block(), next);
+            }
+        }
+    }
 
     private void computeFrontiers() {
-        List<BasicBlock> blocks = cfg.getFunction().getBasicBlocks();
-
-        for (BasicBlock block : blocks) {
-            frontiers.put(block, new LinkedHashSet<>());
-        }
-
-        for (BasicBlock block : blocks) {
-            Set<BasicBlock> preds = cfg.getPredecessors(block);
-
-            if (preds.size() < 2) {
+        frontiers = new IdentityHashMap<>();
+        for (BasicBlock block : cfg.getFunction().getBasicBlocks()) {
+            if (!entryOrder.containsKey(block) || cfg.getPredecessors(block).size() < 2) {
                 continue;
             }
-
-            for (BasicBlock pred : preds) {
-                BasicBlock runner = pred;
-
-                while (runner != idoms.get(block)) {
-                    frontiers.get(runner).add(block);
-                    runner = idoms.get(runner);
+            BasicBlock parent = idoms.get(block);
+            for (BasicBlock pred : cfg.getPredecessors(block)) {
+                if (entryOrder.containsKey(pred)) {
+                    for (BasicBlock runner = pred; runner != parent && runner != null;
+                         runner = idoms.get(runner)) {
+                        // 同一汇合点若已沿这条支配树路径传播，无须遍历第二次。
+                        if (!frontiers.computeIfAbsent(runner, ignored -> new LinkedHashSet<>()).add(block)) {
+                            break;
+                        }
+                    }
                 }
             }
         }
     }
-
-
-
-
 }

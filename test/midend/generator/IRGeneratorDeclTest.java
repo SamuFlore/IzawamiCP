@@ -61,7 +61,7 @@ public class IRGeneratorDeclTest {
                 """);
 
         assertTrue(ir.contains(
-                "@x = global i32 42"
+                "@.sysy.x = global i32 42"
         ));
 
         assertTrue(ir.contains(
@@ -81,7 +81,7 @@ public class IRGeneratorDeclTest {
                 """);
 
         assertTrue(ir.contains(
-                "@x = global i32 zeroinitializer"
+                "@.sysy.x = global i32 zeroinitializer"
         ));
     }
 
@@ -97,7 +97,7 @@ public class IRGeneratorDeclTest {
                 """);
 
         assertTrue(ir.contains(
-                "@x = constant i32 42"
+                "@.sysy.x = constant i32 42"
         ));
     }
 
@@ -114,11 +114,11 @@ public class IRGeneratorDeclTest {
                 """);
 
         assertTrue(ir.contains(
-                "@x = constant i32 10"
+                "@.sysy.x = constant i32 10"
         ));
 
         assertTrue(ir.contains(
-                "@y = global i32 30"
+                "@.sysy.y = global i32 30"
         ));
     }
 
@@ -134,7 +134,7 @@ public class IRGeneratorDeclTest {
                 """);
 
         assertTrue(ir.contains(
-                "@a = global [3 x i32] " +
+                "@.sysy.a = global [3 x i32] " +
                         "[i32 10, i32 20, i32 30]"
         ));
 
@@ -159,7 +159,7 @@ public class IRGeneratorDeclTest {
                 """);
 
         assertTrue(ir.contains(
-                "@a = global [4 x i32] " +
+                "@.sysy.a = global [4 x i32] " +
                         "[i32 1, i32 2, i32 0, i32 0]"
         ));
     }
@@ -176,7 +176,7 @@ public class IRGeneratorDeclTest {
                 """);
 
         assertTrue(ir.contains(
-                "@s = global [3 x i8] c\"abc\""
+                "@.sysy.s = global [3 x i8] c\"abc\""
         ));
 
         assertTrue(ir.contains(

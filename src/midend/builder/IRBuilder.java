@@ -119,6 +119,12 @@ public class IRBuilder {
         return instr;
     }
 
+    public PhiInstr buildPhi(IRType type) {
+        PhiInstr instr = new PhiInstr(type, nextTmpName());
+        emit(instr);
+        return instr;
+    }
+
     public void buildRet(Value val) {
         emit(new ReturnInstr(val));
     }

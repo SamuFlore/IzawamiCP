@@ -24,9 +24,12 @@ import midend.runtime.RuntimeLib;
 import static midend.generator.ASTUtils.findChild;
 
 import java.util.ArrayList;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.List;
 
 public class ExprGenerator {
+    private record ShortCircuitOperand(Node expr, BasicBlock block) {}
     private IRGenContext context;
     private IRBuilder builder;
     private SemanticModel semanticModel;
@@ -54,35 +57,20 @@ public class ExprGenerator {
      * AddExp → MulExp | AddExp ('+' | '−') MulExp
      */
     private Value genAddExp(AddExp exp) {
-        List<Node> children = exp.getChildren();
-
-        if (children.size() == 1) {
-            return genMulExp((MulExp) children.get(0));
-        }
-        Value left = genAddExp((AddExp) children.get(0));
-        Token op = ((TokenNode) children.get(1)).getToken();
-        Value right = genMulExp((MulExp) children.get(2));
-
-        BinaryOp binaryOp = op.getType() == TokenType.PLUS ? BinaryOp.ADD : BinaryOp.SUB;
-
-        return builder.buildBinary(binaryOp, left, right);
+        return ASTUtils.foldLeft(exp, MulExp.class, this::genMulExp,
+                (op, left, right) -> builder.buildBinary(
+                        op.getType() == TokenType.PLUS ? BinaryOp.ADD : BinaryOp.SUB, left, right));
     }
 
     /**
      * MulExp → UnaryExp | MulExp ('*' | '/' | '%') UnaryExp
      */
     private Value genMulExp(MulExp exp) {
-        List<Node> children = exp.getChildren();
+        return ASTUtils.foldLeft(exp, UnaryExp.class, this::genUnaryExp, this::genMul);
+    }
 
-        if (children.size() == 1) {
-            return genUnaryExp((UnaryExp) children.get(0));
-        }
-
-        Value left = genMulExp((MulExp) children.get(0));
-        Token op = ((TokenNode) children.get(1)).getToken();
-        Value right = genUnaryExp((UnaryExp) children.get(2));
-
-        boolean isChar = left.getType().equals(IRTypes.I8); // char 无符号，int 有符号
+    private Value genMul(Token op, Value left, Value right) {
+        boolean isChar = left.getType().equals(IRTypes.I8);
         BinaryOp binaryOp = switch (op.getType()) {
             case MULT -> BinaryOp.MUL;
             case DIV -> isChar ? BinaryOp.UDIV : BinaryOp.SDIV;
@@ -210,7 +198,27 @@ public class ExprGenerator {
             }
         }
 
-        return builder.buildCall(callee, rArgs);
+        if (callee != runtime.getGetStr()) {
+            return builder.buildCall(callee, rArgs);
+        }
+
+        // 实参仍按顺序求值；长度不大于零时不读取输入，也不修改缓冲区。
+        Value length = rArgs.get(1);
+        if (length instanceof ConstInt constant) {
+            return (int) constant.getValue() > 0 ? builder.buildCall(callee, rArgs) : null;
+        }
+
+        Value positive = builder.buildICmp(ICmpPredicate.SGT, length, new ConstInt(IRTypes.I32, 0));
+        BasicBlock readBlock = context.newBlock("getstr.read");
+        BasicBlock endBlock = context.newBlock("getstr.end");
+        builder.buildBr(positive, readBlock, endBlock);
+
+        builder.setInsertPoint(readBlock);
+        Value call = builder.buildCall(callee, rArgs);
+        builder.buildBr(endBlock);
+
+        builder.setInsertPoint(endBlock);
+        return call;
     }
 
     // 左值，数组地址 //
@@ -279,37 +287,40 @@ public class ExprGenerator {
      * LOrExp → LAndExp | LOrExp '||' LAndExp
      */
     private void genLOrBranch(LOrExp exp, BasicBlock t, BasicBlock f) {
-        List<Node> children = exp.getChildren();
-        if (children.size() == 1) {
-            genLAndBranch((LAndExp) children.get(0), t, f);
-            return;
+        Deque<ShortCircuitOperand> pending = new ArrayDeque<>();
+        while (exp.getChildren().size() == 3) {
+            var children = exp.getChildren();
+            pending.push(new ShortCircuitOperand(children.get(2), context.newBlock("lor.rhs")));
+            exp = (LOrExp) children.get(0);
         }
-
-        BasicBlock rhs = context.newBlock("lor.rhs");
-        // 短路求值：左侧为真直接成功
-        genLOrBranch((LOrExp) children.get(0), t, rhs);
-        builder.setInsertPoint(rhs);
-
-        genLAndBranch((LAndExp) children.get(2), t, f);
+        LAndExp next = (LAndExp) exp.getChildren().get(0);
+        while (!pending.isEmpty()) {
+            ShortCircuitOperand rhs = pending.pop();
+            genLAndBranch(next, t, rhs.block());
+            builder.setInsertPoint(rhs.block());
+            next = (LAndExp) rhs.expr();
+        }
+        genLAndBranch(next, t, f);
     }
 
     /**
      * LAndExp → EqExp | LAndExp '&&' EqExp
      */
     private void genLAndBranch(LAndExp exp, BasicBlock t, BasicBlock f) {
-        List<Node> children = exp.getChildren();
-        if (children.size() == 1) {
-            genEqBranch((EqExp) children.get(0), t, f);
-            return;
+        Deque<ShortCircuitOperand> pending = new ArrayDeque<>();
+        while (exp.getChildren().size() == 3) {
+            var children = exp.getChildren();
+            pending.push(new ShortCircuitOperand(children.get(2), context.newBlock("land.rhs")));
+            exp = (LAndExp) children.get(0);
         }
-
-        BasicBlock rhs = context.newBlock("land.rhs");
-
-        // 短路求值：左侧为假直接失败
-        genLAndBranch((LAndExp) children.get(0), rhs, f);
-        builder.setInsertPoint(rhs);
-
-        genEqBranch((EqExp) children.get(2), t, f);
+        EqExp next = (EqExp) exp.getChildren().get(0);
+        while (!pending.isEmpty()) {
+            ShortCircuitOperand rhs = pending.pop();
+            genEqBranch(next, rhs.block(), f);
+            builder.setInsertPoint(rhs.block());
+            next = (EqExp) rhs.expr();
+        }
+        genEqBranch(next, t, f);
     }
 
     /**
@@ -324,15 +335,10 @@ public class ExprGenerator {
      * EqExp → RelExp | EqExp ('==' | '!=') RelExp
      */
     private Value genEqExp(EqExp exp) {
-        List<Node> children = exp.getChildren();
-        if (children.size() == 1) {
-            return genRelExp((RelExp) children.get(0));
-        }
+        return ASTUtils.foldLeft(exp, RelExp.class, this::genRelExp, this::genEq);
+    }
 
-        Value left = genEqExp((EqExp) children.get(0));
-        Value right = genRelExp((RelExp) children.get(2));
-        Token op = ((TokenNode) children.get(1)).getToken();
-
+    private Value genEq(Token op, Value left, Value right) {
         ICmpPredicate predicate = switch (op.getType()) {
             case EQL -> ICmpPredicate.EQ;
             case NEQ  -> ICmpPredicate.NE;
@@ -348,16 +354,10 @@ public class ExprGenerator {
      * RelExp → AddExp | RelExp ('<' | '>' | '<=' | '>=') AddExp
      */
     private Value genRelExp(RelExp exp) {
-        List<Node> children = exp.getChildren();
+        return ASTUtils.foldLeft(exp, AddExp.class, this::genAddExp, this::genRel);
+    }
 
-        if (children.size() == 1) {
-            return genAddExp((AddExp) children.get(0));
-        }
-
-        Value left = genRelExp((RelExp) children.get(0));
-        Value right = genAddExp((AddExp) children.get(2));
-        Token op = ((TokenNode) children.get(1)).getToken();
-
+    private Value genRel(Token op, Value left, Value right) {
         boolean unsigned = left.getType().equals(IRTypes.I8);
 
         ICmpPredicate predicate = switch (op.getType()) {

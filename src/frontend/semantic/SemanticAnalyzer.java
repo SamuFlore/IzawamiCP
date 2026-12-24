@@ -7,20 +7,16 @@ import frontend.ast.block.BlockItem;
 import frontend.ast.decl.BType;
 import frontend.ast.decl.ConstDecl;
 import frontend.ast.decl.ConstDef;
+import frontend.ast.decl.ConstInitVal;
+import frontend.ast.decl.InitVal;
 import frontend.ast.decl.VarDecl;
 import frontend.ast.decl.VarDef;
-import frontend.ast.exp.AddExp;
 import frontend.ast.exp.Cond;
 import frontend.ast.exp.ConstExp;
-import frontend.ast.exp.EqExp;
 import frontend.ast.exp.Exp;
 import frontend.ast.exp.FuncRParams;
-import frontend.ast.exp.LAndExp;
-import frontend.ast.exp.LOrExp;
 import frontend.ast.exp.LVal;
-import frontend.ast.exp.MulExp;
 import frontend.ast.exp.Number;
-import frontend.ast.exp.RelExp;
 import frontend.ast.exp.UnaryExp;
 import frontend.ast.exp.UnaryOp;
 import frontend.ast.func.FuncDef;
@@ -39,11 +35,15 @@ import frontend.semantic.symbol.Symbol;
 import frontend.semantic.symbol.SymbolManager;
 import frontend.semantic.symbol.SymbolType;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+
+import static frontend.semantic.ExpTypeResolver.isBinaryExp;
 
 public class SemanticAnalyzer {
     private SymbolManager symbolManager;
@@ -123,7 +123,7 @@ public class SemanticAnalyzer {
     // 语义分析入口
     public void analyze(CompUnit root) {
         symbolManager = new SymbolManager();
-        expTypeResolver = new ExpTypeResolver(symbolManager, BUILTIN_FUNCS);
+        expTypeResolver = new ExpTypeResolver(symbolManager, BUILTIN_FUNCS, true);
         semanticModel = new SemanticModel();
 
         curReturnType = null;
@@ -165,10 +165,7 @@ public class SemanticAnalyzer {
             visitStmt(stmt);
         }
         else if (isBinaryExp(node)) {
-            checkBinaryExp(node);
-            for (Node child : node.getChildren()) {
-                visit(child);
-            }
+            visitBinaryExp(node);
         }
         else {
             for (Node child : node.getChildren()) {
@@ -199,9 +196,7 @@ public class SemanticAnalyzer {
                 ValueType type = getValueType(bType, isArray);
 
                 Symbol symbol = Symbol.constSym(ident.getContent(), type, ident.getLine());
-                addSymbol(symbol, def);
-                checkArrayLength(def);
-                visit(def);
+                visitDefinition(def, symbol);
             }
         }
     }
@@ -223,10 +218,43 @@ public class SemanticAnalyzer {
         ValueType type = getValueType(bType, isArray);
 
         Symbol symbol = Symbol.varSym(ident.getContent(), type, isStatic, ident.getLine());
+        visitDefinition(def, symbol);
+    }
 
+    private void visitDefinition(Node def, Symbol symbol) {
+        ConstExp length = findChild(def, ConstExp.class);
+        if (length != null) {
+            // 数组长度仍处于声明前的作用域；初值从当前声明查找符号。
+            checkArrayLength(def, length);
+            visit(length);
+        }
         addSymbol(symbol, def);
-        checkArrayLength(def);
-        visit(def);
+        for (Node child : def.getChildren()) {
+            if (child != length) {
+                visit(child);
+                if (child instanceof InitVal || child instanceof ConstInitVal) {
+                    checkInitializerTypes(child, symbol.getValType());
+                }
+            }
+        }
+    }
+
+    private void checkInitializerTypes(Node initializer, ValueType declaredType) {
+        ValueType elementType = switch (declaredType) {
+            case INT_ARRAY -> ValueType.INT;
+            case CHAR_ARRAY -> ValueType.CHAR;
+            default -> declaredType;
+        };
+        for (Node child : initializer.getChildren()) {
+            if (child instanceof Exp || child instanceof ConstExp) {
+                ValueType valueType = expTypeResolver.infer(child);
+                // 保留声明初值的数值到 char 窄化，赋值语句仍要求类型完全一致。
+                boolean narrowsToChar = elementType == ValueType.CHAR && valueType == ValueType.INT;
+                if (valueType != ValueType.ERROR && valueType != elementType && !narrowsToChar) {
+                    errorHandler.addError(getFirstToken(child).getLine(), ErrorType.TYPE_MISMATCH);
+                }
+            }
+        }
     }
 
     private void visitFuncDef(FuncDef func) {
@@ -801,14 +829,13 @@ public class SemanticAnalyzer {
     }
 
     private Token getFirstToken(Node node) {
-        for (Node child : node.getChildren()) {
-            if (child instanceof TokenNode tokenNode) {
-                return tokenNode.getToken();
+        while (!(node instanceof TokenNode)) {
+            if (node.getChildren().isEmpty()) {
+                throw new IllegalStateException("Cannot find token in node");
             }
+            node = node.getChildren().get(0);
         }
-        throw new IllegalStateException(
-                "Cannot find token in node"
-        );
+        return ((TokenNode) node).getToken();
     }
 
     private int countArgs(FuncRParams params) {
@@ -824,13 +851,25 @@ public class SemanticAnalyzer {
         return count;
     }
 
-    private boolean isBinaryExp(Node node) {
-        return node instanceof AddExp
-                || node instanceof MulExp
-                || node instanceof RelExp
-                || node instanceof EqExp
-                || node instanceof LAndExp
-                || node instanceof LOrExp;
+    private void visitBinaryExp(Node node) {
+        if (node.getChildren().size() != 3) {
+            for (Node child : node.getChildren()) {
+                visit(child);
+            }
+            return;
+        }
+
+        // 保持原有的检查顺序：先检查当前操作符，再遍历左侧和右侧。
+        Deque<Node> pendingRight = new ArrayDeque<>();
+        while (node.getChildren().size() == 3) {
+            checkBinaryExp(node);
+            pendingRight.push(node.getChildren().get(2));
+            node = node.getChildren().get(0);
+        }
+        visit(node);
+        while (!pendingRight.isEmpty()) {
+            visit(pendingRight.pop());
+        }
     }
 
     private void checkBinaryExp(Node node) {
@@ -860,12 +899,8 @@ public class SemanticAnalyzer {
         return type == ValueType.INT || type == ValueType.CHAR;
     }
 
-    private void checkArrayLength(Node def) {
-        if (!hasToken(def, TokenType.LBRACK)) {
-            return;
-        }
-        ConstExp len = findChild(def, ConstExp.class);
-        ValueType type = expTypeResolver.infer(len);
+    private void checkArrayLength(Node def, ConstExp length) {
+        ValueType type = expTypeResolver.infer(length);
         if (type != ValueType.ERROR && type != ValueType.INT) {
             // e error：（定义时）数组下标非 int
             Token lBrack = findToken(def, TokenType.LBRACK);

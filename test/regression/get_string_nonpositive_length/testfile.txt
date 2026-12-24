@@ -1,0 +1,12 @@
+int length() {
+    put_int(42);
+    return get_int();
+}
+
+int main() {
+    char text[8] = "X";
+    get_string(text, length());
+    get_string(text, 0);
+    printf(" %d %d %d\n", (int)text[0], (int)text[1], get_int());
+    return 0;
+}

@@ -157,34 +157,14 @@ public class ConstExprEvaluator {
      * AddExp → MulExp | AddExp ('+' | '−') MulExp
      */
     private ConstInt evalAddExp(AddExp exp) {
-        List<Node> children = exp.getChildren();
-
-        if (children.size() == 1) {
-            return evalMulExp((MulExp) children.get(0));
-        }
-
-        ConstInt left = evalAddExp((AddExp) children.get(0));
-        Token op = ((TokenNode) children.get(1)).getToken();
-        ConstInt right = evalMulExp((MulExp) children.get(2));
-
-        return evalBinary(op, left, right);
+        return ASTUtils.foldLeft(exp, MulExp.class, this::evalMulExp, this::evalBinary);
     }
 
     /**
      * MulExp → UnaryExp | MulExp ('*' | '/' | '%') UnaryExp
      */
     private ConstInt evalMulExp(MulExp exp) {
-        List<Node> children = exp.getChildren();
-
-        if (children.size() == 1) {
-            return evalUnaryExp((UnaryExp) children.get(0));
-        }
-
-        ConstInt left = evalMulExp((MulExp) children.get(0));
-        Token op = ((TokenNode) children.get(1)).getToken();
-        ConstInt right = evalUnaryExp((UnaryExp) children.get(2));
-
-        return evalBinary(op, left, right);
+        return ASTUtils.foldLeft(exp, UnaryExp.class, this::evalUnaryExp, this::evalBinary);
     }
 
     /**

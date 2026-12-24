@@ -24,6 +24,7 @@ public class GVN {
      * 键：操作数、操作符、类型
      */
     private record ExprKey(Object op, IRType type, List<Value> operands) {}
+    private record Visit(Iterator<BasicBlock> children, List<ExprKey> inserted) {}
     private DominatorTree tree;
     private final Map<ExprKey, Instruction> available = new HashMap<>();
     private boolean modified;
@@ -43,6 +44,23 @@ public class GVN {
 
 
     private void visit(BasicBlock block) {
+        Deque<Visit> stack = new ArrayDeque<>();
+        stack.push(enter(block));
+        while (!stack.isEmpty()) {
+            Visit current = stack.peek();
+            if (current.children().hasNext()) {
+                stack.push(enter(current.children().next()));
+            }
+            else {
+                // 离开当前支配树节点，恢复原来的表达式表。
+                for (ExprKey key : stack.pop().inserted()) {
+                    available.remove(key);
+                }
+            }
+        }
+    }
+
+    private Visit enter(BasicBlock block) {
         List<ExprKey> inserted = new ArrayList<>();
 
         for (Instruction instr : new ArrayList<>(block.getInstructions())) {
@@ -77,15 +95,7 @@ public class GVN {
             }
         }
 
-        // 当前基本块中的表达式对子节点可用
-        for (BasicBlock child : tree.getChildren(block)) {
-            visit(child);
-        }
-
-        // 离开当前支配树节点，恢复原来的表达式表
-        for (ExprKey key : inserted) {
-            available.remove(key);
-        }
+        return new Visit(tree.getChildren(block).iterator(), inserted);
     }
 
     private ExprKey getKey(Instruction instr) {

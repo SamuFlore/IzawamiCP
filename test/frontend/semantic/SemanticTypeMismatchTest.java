@@ -63,6 +63,22 @@ public class SemanticTypeMismatchTest {
     }
 
     @Test
+    public void testInitializerTypes() {
+        check("""
+                const int global = 'A';
+                void f() { return; }
+                int main() {
+                    int local = 'B';
+                    int array[2] = {1, 'C'};
+                    int noValue = f();
+                    char converted = (char)68;
+                    char narrowed[2] = {255, get_int()};
+                    return 0;
+                }
+                """, "1 e", "4 e", "5 e", "6 e");
+    }
+
+    @Test
     public void testBinaryExpressions() {
         String src = """
                 int main() {

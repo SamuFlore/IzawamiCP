@@ -11,6 +11,7 @@ import midend.optimize.analysis.DominatorTree;
 import midend.optimize.analysis.LoopAnalysis;
 
 import java.util.*;
+import java.util.function.IntConsumer;
 
 import static backend.mips.operand.MipsReg.*;
 
@@ -21,19 +22,23 @@ public class RegisterAllocator {
 
     public static final List<MipsReg> CALLEE_SAVED = List.of(S0, S1, S2, S3, S4, S5, S6, S7);
     public static final List<MipsReg> CALLER_SAVED = List.of(T4, T5, T6, T7, T8);
-    private final Map<Value, Set<Value>> graph = new LinkedHashMap<>();
+    private final Map<Value, Integer> candidateIndices = new IdentityHashMap<>();
+    private List<Value> candidates;
+    private Neighbors[] graph;
     private final Set<Value> liveAcrossCall = new LinkedHashSet<>();
     private final Map<BasicBlock, Long> blockWeights = new IdentityHashMap<>();
     private final Map<Value, Map<Value, Long>> affinity = new IdentityHashMap<>();
 
     public Map<Value, MipsReg> allocate(Function function) {
-        graph.clear();
+        candidateIndices.clear();
         liveAcrossCall.clear();
 
         LivenessAnalysis analysis = new LivenessAnalysis(function);
 
-        for (Value value : analysis.getCandidates()) {
-            graph.put(value, new LinkedHashSet<>());
+        candidates = new ArrayList<>(analysis.getCandidates());
+        graph = new Neighbors[candidates.size()];
+        for (int i = 0; i < candidates.size(); i++) {
+            candidateIndices.put(candidates.get(i), i);
         }
 
         buildGraph(function, analysis);
@@ -67,10 +72,7 @@ public class RegisterAllocator {
 
                 // 当前定义不能覆盖仍然活跃的 Value
                 if (candidates.contains(instr)) {
-                    for (Value value : live) {
-                        addEdge(instr, value);
-                    }
-
+                    addLiveEdges(instr, live);
                     live.remove(instr);
                 }
 
@@ -90,9 +92,7 @@ public class RegisterAllocator {
             // Phi 的所有结果在块入口并行定义
             for (PhiInstr phi : phis) {
                 if (candidates.contains(phi)) {
-                    for (Value value : live) {
-                        addEdge(phi, value);
-                    }
+                    addLiveEdges(phi, live);
                 }
             }
 
@@ -126,40 +126,61 @@ public class RegisterAllocator {
         }
     }
 
+    private void addLiveEdges(Value defined, Set<Value> live) {
+        int index = candidateIndices.get(defined);
+        for (Value value : live) {
+            addEdge(index, candidateIndices.get(value));
+        }
+    }
+
     private void addEdge(Value a, Value b) {
+        addEdge(candidateIndices.get(a), candidateIndices.get(b));
+    }
+
+    private void addEdge(int a, int b) {
         if (a == b) {
             return;
         }
 
-        graph.get(a).add(b);
-        graph.get(b).add(a);
+        if (graph[a] == null) {
+            graph[a] = new Neighbors();
+        }
+        if (graph[b] == null) {
+            graph[b] = new Neighbors();
+        }
+        graph[a].add(b, graph.length);
+        graph[b].add(a, graph.length);
     }
 
 
     private Map<Value, MipsReg> colorGraph() {
         Map<Value, MipsReg> allocation = new IdentityHashMap<>();
 
-        List<Value> order = new ArrayList<>(graph.keySet());
+        List<Integer> order = new ArrayList<>(candidates.size());
+        long[] costs = new long[candidates.size()];
+        int[] degrees = new int[candidates.size()];
 
-        Map<Value, Long> costs = new IdentityHashMap<>();
-
-        for (Value value : order) {
-            costs.put(value, spillCost(value));
+        for (int i = 0; i < candidates.size(); i++) {
+            order.add(i);
+            costs[i] = spillCost(candidates.get(i));
+            degrees[i] = graph[i] == null ? 0 : graph[i].size();
         }
 
-        order.sort(Comparator.<Value>comparingLong(costs::get).reversed()
-                .thenComparing(Comparator.<Value>comparingInt(
-                        value -> graph.get(value).size()).reversed()));
+        order.sort(Comparator.<Integer>comparingLong(index -> costs[index]).reversed()
+                .thenComparing(Comparator.<Integer>comparingInt(index -> degrees[index]).reversed()));
 
-        for (Value value : order) {
+        MipsReg[] colors = new MipsReg[candidates.size()];
+        for (int index : order) {
+            Value value = candidates.get(index);
             Set<MipsReg> occupied = EnumSet.noneOf(MipsReg.class);
 
-            for (Value neighbor : graph.get(value)) {
-                MipsReg reg = allocation.get(neighbor);
-
-                if (reg != null) {
-                    occupied.add(reg);
-                }
+            if (graph[index] != null) {
+                graph[index].forEach(neighbor -> {
+                    MipsReg reg = colors[neighbor];
+                    if (reg != null) {
+                        occupied.add(reg);
+                    }
+                });
             }
 
             List<MipsReg> choices = new ArrayList<>();
@@ -188,6 +209,7 @@ public class RegisterAllocator {
 
             if (best != null) {
                 allocation.put(value, best);
+                colors[index] = best;
             }
         }
 
@@ -235,7 +257,7 @@ public class RegisterAllocator {
     }
 
     private void addAffinity(Value a, Value b, long weight) {
-        if (a == b || !graph.containsKey(a) || !graph.containsKey(b)) {
+        if (a == b || !candidateIndices.containsKey(a) || !candidateIndices.containsKey(b)) {
             return;
         }
 
@@ -246,7 +268,7 @@ public class RegisterAllocator {
     private void buildAffinity(Function func) {
         affinity.clear();
 
-        for (Value value : graph.keySet()) {
+        for (Value value : candidates) {
             affinity.put(value, new IdentityHashMap<>());
         }
 
@@ -279,5 +301,75 @@ public class RegisterAllocator {
         }
 
         return score;
+    }
+
+    // 稀疏行用原生整数存储。若位图比下一次扩容更省空间，则切换到位图。
+    private static final class Neighbors {
+        private int[] sparse = new int[4];
+        private int sparseSize;
+        private BitSet dense;
+
+        private void add(int neighbor, int candidateCount) {
+            if (dense != null) {
+                dense.set(neighbor);
+                return;
+            }
+
+            int key = neighbor + 1; // 0 表示空槽
+            int slot = findSlot(sparse, key);
+            if (sparse[slot] != 0) {
+                return;
+            }
+
+            sparse[slot] = key;
+            if (++sparseSize == sparse.length / 2) {
+                int[] entries = sparse;
+                long bitmapWords = (candidateCount + (long) Long.SIZE - 1) / Long.SIZE;
+                if (bitmapWords <= entries.length) {
+                    dense = new BitSet(candidateCount);
+                    for (int entry : entries) {
+                        if (entry != 0) {
+                            dense.set(entry - 1);
+                        }
+                    }
+                    sparse = null;
+                } else {
+                    sparse = new int[entries.length * 2];
+                    for (int entry : entries) {
+                        if (entry != 0) {
+                            sparse[findSlot(sparse, entry)] = entry;
+                        }
+                    }
+                }
+            }
+        }
+
+        private int size() {
+            return dense == null ? sparseSize : dense.cardinality();
+        }
+
+        private void forEach(IntConsumer action) {
+            if (dense != null) {
+                for (int i = dense.nextSetBit(0); i >= 0; i = dense.nextSetBit(i + 1)) {
+                    action.accept(i);
+                }
+            } else {
+                for (int entry : sparse) {
+                    if (entry != 0) {
+                        action.accept(entry - 1);
+                    }
+                }
+            }
+        }
+
+        private static int findSlot(int[] entries, int key) {
+            int mask = entries.length - 1;
+            int hash = key * 0x9e3779b9;
+            int slot = (hash ^ (hash >>> 16)) & mask;
+            while (entries[slot] != 0 && entries[slot] != key) {
+                slot = (slot + 1) & mask;
+            }
+            return slot;
+        }
     }
 }

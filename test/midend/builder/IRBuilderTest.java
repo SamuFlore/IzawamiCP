@@ -83,7 +83,7 @@ public class IRBuilderTest {
         String actual = new IRPrinter().print(module);
 
         String expected = """
-                define i32 @add(i32 %0, i32 %1) {
+                define i32 @.sysy.add(i32 %0, i32 %1) {
                 entry:
                 \t%t0 = alloca i32
                 \tstore i32 %0, i32* %t0
@@ -226,7 +226,7 @@ public class IRBuilderTest {
         String ir = new IRPrinter().print(module);
 
         String expected = """
-            define i32 @read(i32* %0, i32 %1) {
+            define i32 @.sysy.read(i32* %0, i32 %1) {
             entry:
             \t%t0 = getelementptr i32, i32* %0, i32 %1
             \t%t1 = load i32, i32* %t0
@@ -239,7 +239,7 @@ public class IRBuilderTest {
             \t%t3 = getelementptr [4 x i32], [4 x i32]* %t2, i32 0, i32 2
             \tstore i32 42, i32* %t3
             \t%t4 = getelementptr [4 x i32], [4 x i32]* %t2, i32 0, i32 0
-            \t%t5 = call i32 @read(i32* %t4, i32 2)
+            \t%t5 = call i32 @.sysy.read(i32* %t4, i32 2)
             \tret i32 0
             }
             """;

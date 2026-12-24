@@ -43,7 +43,7 @@ public class IRPrinter {
         if (init == null || !init.getType().equals(var.getValueType())) {
             throw new IllegalArgumentException("Invalid initializer");
         }
-        sb.append('@').append(requireName(var))
+        sb.append(formatGlobalName(var))
                 .append(" = ")
                 .append(var.isConstant() ? "constant " : "global ")
                 .append(formatType(var.getValueType()))
@@ -63,7 +63,7 @@ public class IRPrinter {
 
         sb.append(isDeclare ? "declare " : "define ")
                 .append(formatType(func.getFuncType().getRetType()))
-                .append(" @").append(requireName(func))
+                .append(' ').append(formatGlobalName(func))
                 .append('(');
 
         for (int i = 0; i < func.getArgs().size(); i++) {
@@ -334,12 +334,20 @@ public class IRPrinter {
         if (value instanceof Const) { // 初始化器 或 常量
             return value.toString();
         }
-        String name = requireName(value);
-        if (value instanceof GlobalVar
-                || value instanceof Function) {
-            return "@" + name;
+        if (value instanceof GlobalVar || value instanceof Function) {
+            return formatGlobalName(value);
         }
-        return "%" + name;
+        return "%" + requireName(value);
+    }
+
+    private String formatGlobalName(Value value) {
+        String name = requireName(value);
+        // SysY 标识符不能包含点，且编译器生成的全局对象不使用 .sysy. 前缀。
+        if ((value instanceof GlobalVar && !name.startsWith("."))
+                || (value instanceof Function function && !function.isDeclare() && !name.equals("main"))) {
+            return "@.sysy." + name;
+        }
+        return "@" + name;
     }
 
     private String requireName(Value value) {
