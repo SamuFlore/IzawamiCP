@@ -70,15 +70,8 @@ public class ExprGenerator {
     }
 
     private Value genArithmetic(Token op, Value left, Value right) {
-    return switch (op.getType()) {
-        case PLUS -> ops.add(left, right);
-        case MINU -> ops.sub(left, right);
-        case MULT -> ops.mul(left, right);
-        case DIV -> ops.div(left, right);
-        case MOD -> ops.rem(left, right);
-        default -> throw new UnsupportedOperationException();
-    };
-}
+        return ScalarOperators.arithmetic(ops, op.getType(), left, right);
+    }
 
     /**
      * UnaryExp → PrimaryExp | Ident '(' [FuncRParams] ')' | UnaryOp UnaryExp | '(' BType ')' UnaryExp
@@ -119,13 +112,7 @@ public class ExprGenerator {
      */
     private Value genUnaryOp(UnaryOp op, Value operand) {
         Token token = ((TokenNode) op.getChildren().get(0)).getToken();
-
-        return switch (token.getType()) {
-            case PLUS -> operand;
-            case MINU -> ops.neg(operand);
-            case NOT -> ops.logicalNot(operand);
-            default -> throw new IllegalStateException();
-        };
+        return ScalarOperators.unary(ops, token.getType(), operand);
     }
 
     /**
@@ -338,16 +325,7 @@ public class ExprGenerator {
     }
 
     private Value genComparison(Token op, Value left, Value right) {
-        Value result = switch (op.getType()) {
-            case EQL -> ops.eq(left, right);
-            case NEQ -> ops.ne(left, right);
-            case LSS -> ops.lt(left, right);
-            case LEQ -> ops.le(left, right);
-            case GRE -> ops.gt(left, right);
-            case GEQ -> ops.ge(left, right);
-            default -> throw new IllegalStateException();
-        };
-        return ops.toInt(result);
+        return ScalarOperators.comparison(ops, op.getType(), left, right);
     }
 
 

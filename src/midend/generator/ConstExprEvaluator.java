@@ -38,6 +38,7 @@ import java.util.Map;
 public class ConstExprEvaluator {
     private final SemanticModel semanticModel;
     private final Map<Symbol, Const> constValues = new IdentityHashMap<>();
+    private final ConstScalarOps ops = new ConstScalarOps();
 
     public ConstExprEvaluator(SemanticModel semanticModel) {
         this.semanticModel = semanticModel;
@@ -183,12 +184,7 @@ public class ConstExprEvaluator {
 
             Token op = ((TokenNode) unaryOp.getChildren().get(0)).getToken();
 
-            return switch (op.getType()) {
-                case PLUS -> operand;
-                case MINU -> normalize((IntegerType) operand.getType(), -operand.getValue());
-                case NOT -> new ConstInt(IRTypes.I32, operand.getValue() == 0 ? 1 : 0);
-                default -> throw new UnsupportedOperationException();
-            };
+            return ScalarOperators.unary(ops, op.getType(), operand);
         }
 
         // 显式类型转换
@@ -202,7 +198,7 @@ public class ConstExprEvaluator {
 
             IntegerType target = typeToken.getType() == TokenType.INTTK ? IRTypes.I32 : IRTypes.I8;
 
-            return normalize(target, operand.getValue());
+            return ops.convertInteger(operand, target);
         }
 
         throw new UnsupportedOperationException(
@@ -312,32 +308,13 @@ public class ConstExprEvaluator {
     }
 
     private ConstInt evalBinary(Token op, ConstInt left, ConstInt right) {
-        long a = left.getValue();
-        long b = right.getValue();
-
-        long result = switch (op.getType()) {
-            case PLUS -> a + b;
-            case MINU -> a - b;
-            case MULT -> a * b;
-            case DIV -> a / b;
-            case MOD -> a % b;
-            default -> throw new UnsupportedOperationException("Invalid constant operator");
-        };
-
-        return normalize((IntegerType) left.getType(), result);
+        return ScalarOperators.arithmetic(ops, op.getType(), left, right);
     }
 
 
     // HELPER //
     private ConstInt normalize(IntegerType type, long value) {
-        if (type.equals(IRTypes.I8)) {
-            value &= 0xFF; // 去符号
-        }
-        else {
-            value = (int) value;
-        }
-
-        return new ConstInt(type, value);
+        return ScalarOps.constant(type, value);
     }
 
     private int decodeChar(String content) {
