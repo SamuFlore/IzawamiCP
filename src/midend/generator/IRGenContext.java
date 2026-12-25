@@ -18,6 +18,7 @@ public class IRGenContext {
     private ConstExprEvaluator constEvaluator;
     private int blockCounter;
     private IRScalarOps scalarOps;
+    private ControlFlowBuilder flow;
 
     public IRGenContext(SemanticModel semanticModel) {
         this.semanticModel = semanticModel;
@@ -26,6 +27,7 @@ public class IRGenContext {
         this.builder = new IRBuilder();
         this.scalarOps = new IRScalarOps(builder);
         this.runtime = new RuntimeLib(module);
+        this.flow = new ControlFlowBuilder(this);
         this.constEvaluator = new ConstExprEvaluator(semanticModel);
         this.blockCounter = 0;
     }
@@ -60,5 +62,9 @@ public class IRGenContext {
 
     public IRScalarOps getScalarOps() {
         return scalarOps;
+    }
+
+    public ControlFlowBuilder getFlow() {
+        return flow;
     }
 }

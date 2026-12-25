@@ -18,6 +18,9 @@ public final class ScalarOperators {
         };
     }
 
+    /**
+     * 在此处新增计算！
+     */
     public static <T extends Value> T arithmetic(ScalarOps<T> ops, TokenType op, T a, T b) {
         return switch (op) {
             case PLUS -> ops.add(a, b);
