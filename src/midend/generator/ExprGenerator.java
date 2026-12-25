@@ -14,9 +14,6 @@ import midend.generator.binding.IRBinding;
 import midend.generator.binding.IRBindingTable;
 import midend.ir.BasicBlock;
 import midend.ir.Function;
-import midend.ir.instruction.BinaryOp;
-import midend.ir.instruction.CastOp;
-import midend.ir.instruction.ICmpPredicate;
 import midend.ir.type.*;
 import midend.ir.value.ConstInt;
 import midend.ir.value.Value;
@@ -35,6 +32,10 @@ public class ExprGenerator {
     private SemanticModel semanticModel;
     private IRBindingTable bindingTable;
     private RuntimeLib runtime;
+    /**
+     * IR 各种指令的高级封装
+     */ 
+    private IRScalarOps ops;
 
     public ExprGenerator(IRGenContext context) {
         this.context = context;
@@ -42,6 +43,7 @@ public class ExprGenerator {
         this.semanticModel = context.getSemanticModel();
         this.bindingTable = context.getBindingTable();
         this.runtime = context.getRuntime();
+        this.ops = context.getScalarOps();
     }
 
 
@@ -57,28 +59,26 @@ public class ExprGenerator {
      * AddExp → MulExp | AddExp ('+' | '−') MulExp
      */
     private Value genAddExp(AddExp exp) {
-        return ASTUtils.foldLeft(exp, MulExp.class, this::genMulExp,
-                (op, left, right) -> builder.buildBinary(
-                        op.getType() == TokenType.PLUS ? BinaryOp.ADD : BinaryOp.SUB, left, right));
+        return ASTUtils.foldLeft(exp, MulExp.class, this::genMulExp, this::genArithmetic);
     }
 
     /**
      * MulExp → UnaryExp | MulExp ('*' | '/' | '%') UnaryExp
      */
     private Value genMulExp(MulExp exp) {
-        return ASTUtils.foldLeft(exp, UnaryExp.class, this::genUnaryExp, this::genMul);
+        return ASTUtils.foldLeft(exp, UnaryExp.class, this::genUnaryExp, this::genArithmetic);
     }
 
-    private Value genMul(Token op, Value left, Value right) {
-        boolean isChar = left.getType().equals(IRTypes.I8);
-        BinaryOp binaryOp = switch (op.getType()) {
-            case MULT -> BinaryOp.MUL;
-            case DIV -> isChar ? BinaryOp.UDIV : BinaryOp.SDIV;
-            case MOD -> isChar ? BinaryOp.UREM : BinaryOp.SREM;
-            default -> throw new UnsupportedOperationException();
-        };
-        return builder.buildBinary(binaryOp, left, right);
-    }
+    private Value genArithmetic(Token op, Value left, Value right) {
+    return switch (op.getType()) {
+        case PLUS -> ops.add(left, right);
+        case MINU -> ops.sub(left, right);
+        case MULT -> ops.mul(left, right);
+        case DIV -> ops.div(left, right);
+        case MOD -> ops.rem(left, right);
+        default -> throw new UnsupportedOperationException();
+    };
+}
 
     /**
      * UnaryExp → PrimaryExp | Ident '(' [FuncRParams] ')' | UnaryOp UnaryExp | '(' BType ')' UnaryExp
@@ -119,16 +119,11 @@ public class ExprGenerator {
      */
     private Value genUnaryOp(UnaryOp op, Value operand) {
         Token token = ((TokenNode) op.getChildren().get(0)).getToken();
-        ConstInt ZERO = new ConstInt((IntegerType) operand.getType(), 0);
 
         return switch (token.getType()) {
             case PLUS -> operand;
-            case MINU -> builder.buildBinary(BinaryOp.SUB, ZERO, operand);
-            case NOT -> {
-                // !x 等价于 x == 0
-                Value res = builder.buildICmp(ICmpPredicate.EQ, operand, ZERO);
-                yield builder.buildCast(CastOp.ZEXT, res, IRTypes.I32);
-            }
+            case MINU -> ops.neg(operand);
+            case NOT -> ops.logicalNot(operand);
             default -> throw new IllegalStateException();
         };
     }
@@ -174,11 +169,7 @@ public class ExprGenerator {
     }
 
     Value convertInteger(Value operand, IntegerType targType) {
-        if (operand.getType().equals(targType)) {
-            return operand;
-        }
-        CastOp op = targType.equals(IRTypes.I32) ? CastOp.ZEXT : CastOp.TRUNC;
-        return builder.buildCast(op, operand, targType);
+        return ops.convertInteger(operand, targType);
     }
 
     // 函数调用 //
@@ -208,7 +199,7 @@ public class ExprGenerator {
             return (int) constant.getValue() > 0 ? builder.buildCall(callee, rArgs) : null;
         }
 
-        Value positive = builder.buildICmp(ICmpPredicate.SGT, length, new ConstInt(IRTypes.I32, 0));
+        Value positive = ops.gt(length, ops.constantLike(length, 0));
         BasicBlock readBlock = context.newBlock("getstr.read");
         BasicBlock endBlock = context.newBlock("getstr.end");
         builder.buildBr(positive, readBlock, endBlock);
@@ -328,49 +319,35 @@ public class ExprGenerator {
      */
     private void genEqBranch(EqExp exp, BasicBlock t, BasicBlock f) {
         Value value = genEqExp(exp);
-        builder.buildBr(toI1(value), t, f);
+        builder.buildBr(ops.toBool(value), t, f);
     }
 
     /**
      * EqExp → RelExp | EqExp ('==' | '!=') RelExp
      */
     private Value genEqExp(EqExp exp) {
-        return ASTUtils.foldLeft(exp, RelExp.class, this::genRelExp, this::genEq);
+        return ASTUtils.foldLeft(exp, RelExp.class, this::genRelExp, this::genComparison);
     }
 
-    private Value genEq(Token op, Value left, Value right) {
-        ICmpPredicate predicate = switch (op.getType()) {
-            case EQL -> ICmpPredicate.EQ;
-            case NEQ  -> ICmpPredicate.NE;
-            default -> throw new IllegalStateException();
-        };
-
-        Value res = builder.buildICmp(predicate, left, right);
-
-        return builder.buildCast(CastOp.ZEXT, res, IRTypes.I32);
-    }
-
+    
     /**
      * RelExp → AddExp | RelExp ('<' | '>' | '<=' | '>=') AddExp
      */
     private Value genRelExp(RelExp exp) {
-        return ASTUtils.foldLeft(exp, AddExp.class, this::genAddExp, this::genRel);
+        return ASTUtils.foldLeft(exp, AddExp.class, this::genAddExp, this::genComparison);
     }
 
-    private Value genRel(Token op, Value left, Value right) {
-        boolean unsigned = left.getType().equals(IRTypes.I8);
-
-        ICmpPredicate predicate = switch (op.getType()) {
-            case LSS -> unsigned ? ICmpPredicate.ULT : ICmpPredicate.SLT;
-            case GRE -> unsigned ? ICmpPredicate.UGT : ICmpPredicate.SGT;
-            case LEQ -> unsigned ? ICmpPredicate.ULE : ICmpPredicate.SLE;
-            case GEQ -> unsigned ? ICmpPredicate.UGE : ICmpPredicate.SGE;
+    private Value genComparison(Token op, Value left, Value right) {
+        Value result = switch (op.getType()) {
+            case EQL -> ops.eq(left, right);
+            case NEQ -> ops.ne(left, right);
+            case LSS -> ops.lt(left, right);
+            case LEQ -> ops.le(left, right);
+            case GRE -> ops.gt(left, right);
+            case GEQ -> ops.ge(left, right);
             default -> throw new IllegalStateException();
         };
-
-        Value res = builder.buildICmp(predicate, left, right);
-
-        return builder.buildCast(CastOp.ZEXT, res, IRTypes.I32);
+        return ops.toInt(result);
     }
 
 
@@ -419,39 +396,4 @@ public class ExprGenerator {
             default -> throw new IllegalStateException();
         };
     }
-
-    /**
-     * 将 value 转为 I1
-     */
-    private Value toI1(Value value) {
-        if (value.getType().equals(IRTypes.I1)) {
-            return value;
-        }
-
-        IntegerType type = (IntegerType) value.getType();
-
-        return builder.buildICmp(ICmpPredicate.NE, value, new ConstInt(type, 0));
-    }
-
-    private Value selectValue(Value cond, Value a, Value b) {
-        Value ptr = builder.buildAlloca(a.getType());
-
-        BasicBlock trueBlock = context.newBlock("select.true");
-        BasicBlock falseBlock = context.newBlock("select.false");
-        BasicBlock endBlock = context.newBlock("select.end");
-
-        builder.buildBr(toI1(cond), trueBlock, falseBlock);
-
-        builder.setInsertPoint(trueBlock);
-        builder.buildStore(a, ptr);
-        builder.buildBr(endBlock);
-
-        builder.setInsertPoint(falseBlock);
-        builder.buildStore(b, ptr);
-        builder.buildBr(endBlock);
-
-        builder.setInsertPoint(endBlock);
-        return builder.buildLoad(ptr);
-    }
-
 }

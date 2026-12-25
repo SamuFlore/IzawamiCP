@@ -17,12 +17,14 @@ public class IRGenContext {
     private RuntimeLib runtime;
     private ConstExprEvaluator constEvaluator;
     private int blockCounter;
+    private IRScalarOps scalarOps;
 
     public IRGenContext(SemanticModel semanticModel) {
         this.semanticModel = semanticModel;
         this.bindingTable = new IRBindingTable();
         this.module = new IRModule();
         this.builder = new IRBuilder();
+        this.scalarOps = new IRScalarOps(builder);
         this.runtime = new RuntimeLib(module);
         this.constEvaluator = new ConstExprEvaluator(semanticModel);
         this.blockCounter = 0;
@@ -54,5 +56,9 @@ public class IRGenContext {
 
     public ConstExprEvaluator getConstEvaluator() {
         return constEvaluator;
+    }
+
+    public IRScalarOps getScalarOps() {
+        return scalarOps;
     }
 }
