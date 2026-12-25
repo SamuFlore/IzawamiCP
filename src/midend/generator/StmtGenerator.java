@@ -81,8 +81,7 @@ public class StmtGenerator {
 
         if (child instanceof Stmt stmt) {
             genStmt(stmt);
-        }
-        else if (child instanceof Decl _decl) {
+        } else if (child instanceof Decl _decl) {
             decl.genDecl(_decl);
         }
     }
@@ -103,8 +102,7 @@ public class StmtGenerator {
             case SWITCH -> genSwitchStmt(stmt);
             case PRINTF -> print.genPrintf(stmt);
             default -> throw new UnsupportedOperationException(
-                    "Statement not supported yet: " + stmt.getStmtType()
-            );
+                    "Statement not supported yet: " + stmt.getStmtType());
         }
     }
 
@@ -275,8 +273,7 @@ public class StmtGenerator {
 
         if (context == null) {
             throw new IllegalStateException(
-                    "break outside while or switch"
-            );
+                    "break outside while or switch");
         }
 
         builder.buildBr(context.breakTarget);
@@ -293,8 +290,7 @@ public class StmtGenerator {
         }
 
         throw new IllegalStateException(
-                "continue outside while"
-        );
+                "continue outside while");
     }
 
     /**
@@ -304,9 +300,8 @@ public class StmtGenerator {
         List<Node> children = stmt.getChildren();
         LVal lval = (LVal) children.get(0);
         Exp exp = (Exp) children.get(2);
-        Value ptr = expr.genLValAddr(lval);
-        Value value = expr.genExp(exp);
-        builder.buildStore(value, ptr);
+
+        expr.genAssign(lval, exp);
     }
 
     private void genExpStmt(Stmt stmt) {

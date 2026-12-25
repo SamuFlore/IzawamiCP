@@ -26,7 +26,9 @@ import java.util.Deque;
 import java.util.List;
 
 public class ExprGenerator {
-    private record ShortCircuitOperand(Node expr, BasicBlock block) {}
+    private record ShortCircuitOperand(Node expr, BasicBlock block) {
+    }
+
     private IRGenContext context;
     private IRBuilder builder;
     private SemanticModel semanticModel;
@@ -34,7 +36,7 @@ public class ExprGenerator {
     private RuntimeLib runtime;
     /**
      * IR 各种指令的高级封装
-     */ 
+     */
     private IRScalarOps ops;
 
     public ExprGenerator(IRGenContext context) {
@@ -45,7 +47,6 @@ public class ExprGenerator {
         this.runtime = context.getRuntime();
         this.ops = context.getScalarOps();
     }
-
 
     // 表达式 //
     /**
@@ -74,7 +75,8 @@ public class ExprGenerator {
     }
 
     /**
-     * UnaryExp → PrimaryExp | Ident '(' [FuncRParams] ')' | UnaryOp UnaryExp | '(' BType ')' UnaryExp
+     * UnaryExp → PrimaryExp | Ident '(' [FuncRParams] ')' | UnaryOp UnaryExp | '('
+     * BType ')' UnaryExp
      */
     private Value genUnaryExp(UnaryExp exp) {
         List<Node> children = exp.getChildren();
@@ -103,8 +105,7 @@ public class ExprGenerator {
             return genCast(type, operand);
         }
         throw new IllegalStateException(
-                "Unsupported UnaryExp structure"
-        );
+                "Unsupported UnaryExp structure");
     }
 
     /**
@@ -124,11 +125,9 @@ public class ExprGenerator {
 
         if (first instanceof Number number) {
             return genNumber(number);
-        }
-        else if (first instanceof LVal lval) {
+        } else if (first instanceof LVal lval) {
             return genLVal(lval);
-        }
-        else if (children.size() == 3) {
+        } else if (children.size() == 3) {
             return genExp((Exp) children.get(1));
         }
 
@@ -224,7 +223,7 @@ public class ExprGenerator {
         return builder.buildGEP(ptr, List.of(index));
     }
 
-    private Value genLVal(LVal lval) {
+    public Value genLVal(LVal lval) {
         Symbol symbol = semanticModel.getSymbol(lval);
         Value ptr = genLValAddr(lval);
 
@@ -316,7 +315,6 @@ public class ExprGenerator {
         return ASTUtils.foldLeft(exp, RelExp.class, this::genRelExp, this::genComparison);
     }
 
-    
     /**
      * RelExp → AddExp | RelExp ('<' | '>' | '<=' | '>=') AddExp
      */
@@ -328,6 +326,15 @@ public class ExprGenerator {
         return ScalarOperators.comparison(ops, op.getType(), left, right);
     }
 
+    /**
+     * 表示将表达式的结果写入左值，并返回写入的值
+     */
+    public Value genAssign(LVal lval, Exp exp) {
+        Value ptr = genLValAddr(lval);
+        Value value = genExp(exp);
+        builder.buildStore(value, ptr);
+        return value;
+    }
 
     // HELPER //
     /**
@@ -350,8 +357,7 @@ public class ExprGenerator {
             case "put_string" -> runtime.getPutStr();
 
             default -> throw new IllegalStateException(
-                    "Unbound function: " + symbol.getName()
-            );
+                    "Unbound function: " + symbol.getName());
         };
     }
 

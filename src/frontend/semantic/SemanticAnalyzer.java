@@ -300,17 +300,13 @@ public class SemanticAnalyzer {
 
     // 形参属于 Block 作用域
     private void visitBlock(Block block, List<ParameterBinding> parameters) {
-        symbolManager.enterScope();
+        withScope(() -> {
+            for (ParameterBinding parameter : parameters) {
+                addSymbol(parameter.symbol(), parameter.node());
+            }
 
-        for (ParameterBinding parameter : parameters) {
-            addSymbol(parameter.symbol(), parameter.node());
-        }
-
-        for (Node child : block.getChildren()) {
-            visit(child);
-        }
-
-        symbolManager.exitScope();
+            visitChildren(block);
+        });
     }
 
     private void visitLVal(LVal lval) {
@@ -472,19 +468,11 @@ public class SemanticAnalyzer {
                 break;
         }
         if (type == Stmt.StmtType.WHILE) {
-            loopDepth++;
-        }
-        if (type == Stmt.StmtType.SWITCH) {
-            switchDepth++;
-        }
-        for (Node child : stmt.getChildren()) {
-            visit(child);
-        }
-        if (type == Stmt.StmtType.WHILE) {
-            loopDepth--;
-        }
-        if (type == Stmt.StmtType.SWITCH) {
-            switchDepth--;
+            withLoop(() -> visitChildren(stmt));
+        } else if (type == Stmt.StmtType.SWITCH) {
+            withSwitch(() -> visitChildren(stmt));
+        } else {
+            visitChildren(stmt);
         }
     }
 
@@ -493,20 +481,13 @@ public class SemanticAnalyzer {
     private void checkAssign(Stmt stmt) {
         LVal lval = findChild(stmt, LVal.class);
         Exp exp = findChild(stmt, Exp.class);
-        Token ident = findToken(lval, TokenType.IDENFR);
-        Symbol symbol = symbolManager.findAll(ident.getContent());
+        Token assign = findToken(stmt, TokenType.ASSIGN);
 
-        if (symbol == null) {
-            return;
-        }
-        if (symbol.getSymType() == SymbolType.CONST) {
-            // h error：修改 const
-            errorHandler.addError(
-                    ident.getLine(),
-                    ErrorType.EDIT_CONST);
-            return;
-        }
-        if (symbol.getSymType() != SymbolType.VAR) {
+        checkAssign(lval, exp, assign);
+    }
+
+    private void checkAssign(LVal lval, Exp exp, Token assign) {
+        if (!checkWritable(lval)) {
             return;
         }
 
@@ -516,12 +497,29 @@ public class SemanticAnalyzer {
         if (left == ValueType.ERROR || right == ValueType.ERROR) {
             return;
         }
+
         if (left != right) {
-            Token assign = findToken(stmt, TokenType.ASSIGN);
-            errorHandler.addError(
-                    assign.getLine(),
-                    ErrorType.TYPE_MISMATCH);
+            errorHandler.addError(assign.getLine(), ErrorType.TYPE_MISMATCH);
         }
+    }
+
+    /**
+     * 检查左值所引用的符号是否可写
+     */
+    private boolean checkWritable(LVal lval) {
+        Token ident = findToken(lval, TokenType.IDENFR);
+        Symbol symbol = symbolManager.findAll(ident.getContent());
+
+        if (symbol == null) {
+            return false;
+        }
+
+        if (symbol.getSymType() == SymbolType.CONST) {
+            errorHandler.addError(ident.getLine(), ErrorType.EDIT_CONST);
+            return false;
+        }
+
+        return symbol.getSymType() == SymbolType.VAR;
     }
 
     private void checkReturn(Stmt stmt) {
@@ -646,19 +644,18 @@ public class SemanticAnalyzer {
     }
 
     private void checkCondition(Stmt stmt) {
-        Cond cond = findChild(stmt, Cond.class);
-        if (cond == null) {
+        checkCondition(findChild(stmt, Cond.class), getFirstToken(stmt));
+    }
+
+    private void checkCondition(Node condition, Token keyword) {
+        if (condition == null) {
             return;
         }
 
-        ValueType type = expTypeResolver.infer(cond);
+        ValueType type = expTypeResolver.infer(condition);
 
         if (type != ValueType.ERROR && !isIntOrChar(type)) {
-            // e error: if, while 中出现非基本类型表达式
-            Token token = getFirstToken(stmt);
-            errorHandler.addError(
-                    token.getLine(),
-                    ErrorType.TYPE_MISMATCH);
+            errorHandler.addError(keyword.getLine(), ErrorType.TYPE_MISMATCH);
         }
     }
 
@@ -893,5 +890,53 @@ public class SemanticAnalyzer {
         }
 
         return lastStmt.getStmtType() == Stmt.StmtType.RETURN;
+    }
+
+    /**
+     * 递归检查所有子节点
+     */
+    private void visitChildren(Node node) {
+        for (Node child : node.getChildren()) {
+            visit(child);
+        }
+    }
+
+    /**
+     * 在新作用域中执行语义分析
+     */
+    private void withScope(Runnable action) {
+        symbolManager.enterScope();
+
+        try {
+            action.run();
+        } finally {
+            symbolManager.exitScope();
+        }
+    }
+
+    /**
+     * 在循环上下文中执行语义分析
+     */
+    private void withLoop(Runnable action) {
+        loopDepth++;
+
+        try {
+            action.run();
+        } finally {
+            loopDepth--;
+        }
+    }
+
+    /**
+     * 在 switch 上下文中执行语义分析
+     */
+    private void withSwitch(Runnable action) {
+        switchDepth++;
+
+        try {
+            action.run();
+        } finally {
+            switchDepth--;
+        }
     }
 }

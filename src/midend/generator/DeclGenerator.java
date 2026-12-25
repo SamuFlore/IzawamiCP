@@ -50,7 +50,6 @@ public class DeclGenerator {
         this.staticCounter = 0;
     }
 
-
     /**
      * Decl → ConstDecl | VarDecl
      */
@@ -64,8 +63,7 @@ public class DeclGenerator {
                     genGlobalVarDef(varDef);
                 }
             }
-        }
-        else if (child instanceof ConstDecl constDecl) {
+        } else if (child instanceof ConstDecl constDecl) {
             // ConstDecl → 'const' BType ConstDef { ',' ConstDef } ';'
             for (Node node : constDecl.getChildren()) {
                 if (node instanceof ConstDef constDef) {
@@ -87,8 +85,7 @@ public class DeclGenerator {
 
         if (initVal == null) {
             initializer = new ConstZero(type);
-        }
-        else {
+        } else {
             initializer = constEvaluator.evalInitVal(initVal, type);
         }
 
@@ -124,8 +121,7 @@ public class DeclGenerator {
         Node child = decl.getChildren().get(0);
         if (child instanceof VarDecl varDecl) {
             genVarDecl(varDecl);
-        }
-        else if (child instanceof ConstDecl constDecl) {
+        } else if (child instanceof ConstDecl constDecl) {
             genConstDecl(constDecl);
         }
     }
@@ -133,7 +129,7 @@ public class DeclGenerator {
     /**
      * VarDecl → [ 'static' ] BType VarDef { ',' VarDef } ';'
      */
-    private void genVarDecl(VarDecl varDecl) {
+    public void genVarDecl(VarDecl varDecl) {
         for (Node child : varDecl.getChildren()) {
             if (child instanceof VarDef varDef) { // 类型已保存在 Symbol 中
                 genVarDef(varDef);
@@ -141,16 +137,14 @@ public class DeclGenerator {
         }
     }
 
-
     /**
      * VarDef → Ident [ '[' ConstExp ']' ] | Ident [ '[' ConstExp ']' ] '=' InitVal
      */
-    private void genVarDef(VarDef varDef) {
+    public Value genVarDef(VarDef varDef) {
         Symbol symbol = semanticModel.getSymbol(varDef);
 
         if (symbol.isStatic()) {
-            genStaticVarDef(varDef, symbol);
-            return;
+            return genStaticVarDef(varDef, symbol);
         }
 
         IRType type = genDeclType(symbol, varDef);
@@ -161,30 +155,31 @@ public class DeclGenerator {
                 symbol,
                 new IRBinding.VariableBinding(
                         ptr,
-                        IRBinding.StorageKind.LOCAL
-                )
-        );
+                        IRBinding.StorageKind.LOCAL));
 
         InitVal initVal = findChild(varDef, InitVal.class);
 
         if (initVal == null) {
-            return;
+            return ptr;
         }
 
         if (type instanceof ArrayType arrayType) {
             genLocalArrayInit(ptr, arrayType, initVal);
-            return;
+            return ptr;
         }
 
         Exp exp = (Exp) initVal.getChildren().get(0);
         Value value = expr.convertInteger(expr.genExp(exp), (IntegerType) type);
         builder.buildStore(value, ptr);
+
+        return ptr;
     }
+
 
     /**
      * ConstDecl → 'const' BType ConstDef { ',' ConstDef } ';'
      */
-    private void genConstDecl(ConstDecl constDecl) {
+    public void genConstDecl(ConstDecl constDecl) {
         for (Node child : constDecl.getChildren()) {
             if (child instanceof ConstDef constDef) {
                 genConstDef(constDef);
@@ -209,14 +204,13 @@ public class DeclGenerator {
 
         if (type instanceof ArrayType) {
             storeConstArray(ptr, initializer);
-        }
-        else {
+        } else {
             builder.buildStore(initializer, ptr);
         }
         constEvaluator.bind(symbol, initializer);
     }
 
-    private void genStaticVarDef(VarDef varDef, Symbol symbol) {
+    private Value genStaticVarDef(VarDef varDef, Symbol symbol) {
         IRType type = genDeclType(symbol, varDef);
 
         InitVal initVal = findChild(varDef, InitVal.class);
@@ -225,8 +219,7 @@ public class DeclGenerator {
 
         if (initVal == null) {
             initializer = new ConstZero(type);
-        }
-        else {
+        } else {
             initializer = constEvaluator.evalInitVal(initVal, type);
         }
 
@@ -238,12 +231,13 @@ public class DeclGenerator {
         module.addGlobalVar(global);
 
         bindingTable.bind(symbol, new IRBinding.VariableBinding(global, IRBinding.StorageKind.STATIC_LOCAL));
+        return global;
     }
 
     // HELPER //
     /**
      * @param symbol 符号表记录
-     * @param def AST Def 节点
+     * @param def    AST Def 节点
      * @return IR 类型
      */
     private IRType genDeclType(Symbol symbol, Node def) {
@@ -251,16 +245,14 @@ public class DeclGenerator {
             case INT_ARRAY, CHAR_ARRAY -> true;
             case INT, CHAR -> false;
             default -> throw new UnsupportedOperationException(
-                    "Invalid declaration type"
-            );
+                    "Invalid declaration type");
         };
 
         IntegerType elementType = switch (symbol.getValType()) {
             case INT, INT_ARRAY -> IRTypes.I32;
             case CHAR, CHAR_ARRAY -> IRTypes.I8;
             default -> throw new UnsupportedOperationException(
-                    "Invalid declaration type"
-            );
+                    "Invalid declaration type");
         };
 
         if (!array) {
@@ -284,8 +276,7 @@ public class DeclGenerator {
                 Value elementPtr = expr.genArrayElementAddr(ptr, new ConstInt(IRTypes.I32, index));
                 builder.buildStore(value, elementPtr);
                 index++;
-            }
-            else if (child instanceof TokenNode tokenNode && tokenNode.getToken().getType() == TokenType.STRCON) {
+            } else if (child instanceof TokenNode tokenNode && tokenNode.getToken().getType() == TokenType.STRCON) {
                 Const initializer = constEvaluator.evalInitVal(initVal, type);
                 storeConstArray(ptr, initializer);
                 return;
@@ -328,8 +319,7 @@ public class DeclGenerator {
         }
 
         throw new IllegalStateException(
-                "Expected array constant"
-        );
+                "Expected array constant");
     }
 
     private void zeroArrayTail(Value array, IntegerType type, long start, long end) {
