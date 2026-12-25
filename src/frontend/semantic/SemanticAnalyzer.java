@@ -44,13 +44,17 @@ import java.util.Map;
 import java.util.Set;
 
 import static frontend.semantic.ExpTypeResolver.isBinaryExp;
+import static frontend.semantic.TypeRules.isIntOrChar;
 
 public class SemanticAnalyzer {
     private SymbolManager symbolManager;
     private ErrorHandler errorHandler;
     private ExpTypeResolver expTypeResolver;
     private SemanticModel semanticModel;
-    private record ParameterBinding(FuncFParam node, Symbol symbol) {}
+
+    private record ParameterBinding(FuncFParam node, Symbol symbol) {
+    }
+
     private ValueType curReturnType = null;
     private int loopDepth = 0;
     private int switchDepth = 0;
@@ -62,49 +66,42 @@ public class SemanticAnalyzer {
                     "get_int",
                     ValueType.INT,
                     List.of(),
-                    0
-            ),
+                    0),
 
             "get_char",
             Symbol.funcSym(
                     "get_char",
                     ValueType.CHAR,
                     List.of(),
-                    0
-            ),
+                    0),
 
             "get_string",
             Symbol.funcSym(
                     "get_string",
                     ValueType.VOID,
                     List.of(ValueType.CHAR_ARRAY, ValueType.INT),
-                    0
-            ),
+                    0),
 
             "put_int",
             Symbol.funcSym(
                     "put_int",
                     ValueType.VOID,
                     List.of(ValueType.INT),
-                    0
-            ),
+                    0),
 
             "put_char",
             Symbol.funcSym(
                     "put_char",
                     ValueType.VOID,
                     List.of(ValueType.CHAR),
-                    0
-            ),
+                    0),
 
             "put_string",
             Symbol.funcSym(
                     "put_string",
                     ValueType.VOID,
                     List.of(ValueType.CHAR_ARRAY),
-                    0
-            )
-    );
+                    0));
 
     public SemanticAnalyzer(ErrorHandler errorHandler) {
         this.symbolManager = new SymbolManager();
@@ -140,34 +137,27 @@ public class SemanticAnalyzer {
     public void visit(Node node) {
         if (node instanceof ConstDecl decl) {
             visitConstDecl(decl);
-        }
-        else if (node instanceof VarDecl decl) {
+        } else if (node instanceof VarDecl decl) {
             visitVarDecl(decl);
-        }
-        else if (node instanceof FuncDef func) {
+        } else if (node instanceof FuncDef func) {
             visitFuncDef(func);
-        }
-        else if (node instanceof MainFuncDef main) {
+        } else if (node instanceof MainFuncDef main) {
             visitMainFuncDef(main);
-        }
-        else if (node instanceof Block block) {
+        } else if (node instanceof Block block) {
             visitBlock(block, List.of());
         }
         // c：使用未定义标识符
         else if (node instanceof LVal lval) {
             visitLVal(lval);
-        }
-        else if (node instanceof UnaryExp unaryExp) {
+        } else if (node instanceof UnaryExp unaryExp) {
             visitUnaryExp(unaryExp);
         }
         // h：修改 Const
         else if (node instanceof Stmt stmt) {
             visitStmt(stmt);
-        }
-        else if (isBinaryExp(node)) {
+        } else if (isBinaryExp(node)) {
             visitBinaryExp(node);
-        }
-        else {
+        } else {
             for (Node child : node.getChildren()) {
                 visit(child);
             }
@@ -178,12 +168,10 @@ public class SemanticAnalyzer {
     private void addSymbol(Symbol symbol, Node node) {
         if (symbolManager.addSymbol(symbol)) {
             semanticModel.bindSymbol(node, symbol);
-        }
-        else {
+        } else {
             errorHandler.addError(
                     symbol.getLine(),
-                    ErrorType.REDEFINED_IDENT
-            );
+                    ErrorType.REDEFINED_IDENT);
         }
     }
 
@@ -335,27 +323,21 @@ public class SemanticAnalyzer {
             // c error
             errorHandler.addError(
                     ident.getLine(),
-                    ErrorType.UNDEFINED_IDENT
-            );
-        }
-        else if (symbol.getSymType() == SymbolType.FUNC) {
+                    ErrorType.UNDEFINED_IDENT);
+        } else if (symbol.getSymType() == SymbolType.FUNC) {
             // e error：函数当变量用
             errorHandler.addError(
                     ident.getLine(),
-                    ErrorType.TYPE_MISMATCH
-            );
-        }
-        else if (hasToken(lval, TokenType.LBRACK)) {
+                    ErrorType.TYPE_MISMATCH);
+        } else if (hasToken(lval, TokenType.LBRACK)) {
             ValueType type = symbol.getValType();
             boolean isArray = type == ValueType.INT_ARRAY || type == ValueType.CHAR_ARRAY;
             if (!isArray) {
                 // e error：非数组进行下标访问
                 errorHandler.addError(
                         ident.getLine(),
-                        ErrorType.TYPE_MISMATCH
-                );
-            }
-            else {
+                        ErrorType.TYPE_MISMATCH);
+            } else {
                 Exp index = findChild(lval, Exp.class);
                 ValueType indexType = expTypeResolver.infer(index);
                 if (indexType != ValueType.ERROR && indexType != ValueType.INT) {
@@ -363,8 +345,7 @@ public class SemanticAnalyzer {
                     Token lBrack = findToken(lval, TokenType.LBRACK);
                     errorHandler.addError(
                             lBrack.getLine(),
-                            ErrorType.TYPE_MISMATCH
-                    );
+                            ErrorType.TYPE_MISMATCH);
                 }
             }
         }
@@ -392,17 +373,13 @@ public class SemanticAnalyzer {
                 // c error
                 errorHandler.addError(
                         ident.getLine(),
-                        ErrorType.UNDEFINED_IDENT
-                );
-            }
-            else if (symbol.getSymType() != SymbolType.FUNC) {
+                        ErrorType.UNDEFINED_IDENT);
+            } else if (symbol.getSymType() != SymbolType.FUNC) {
                 // e error；变量当函数
                 errorHandler.addError(
                         ident.getLine(),
-                        ErrorType.TYPE_MISMATCH
-                );
-            }
-            else {
+                        ErrorType.TYPE_MISMATCH);
+            } else {
                 // d：实参数量不匹配
                 FuncRParams params = findChild(unaryExp, FuncRParams.class);
                 int realCnt = countArgs(params);
@@ -411,10 +388,8 @@ public class SemanticAnalyzer {
                     // d error
                     errorHandler.addError(
                             ident.getLine(),
-                            ErrorType.PARAM_CNT_MISMATCH
-                    );
-                }
-                else if (params != null) {
+                            ErrorType.PARAM_CNT_MISMATCH);
+                } else if (params != null) {
                     int index = 0;
                     for (Node child : params.getChildren()) {
                         if (child instanceof Exp exp) {
@@ -424,8 +399,7 @@ public class SemanticAnalyzer {
                                 // e error：形参实参类型不匹配
                                 errorHandler.addError(
                                         ident.getLine(),
-                                        ErrorType.TYPE_MISMATCH
-                                );
+                                        ErrorType.TYPE_MISMATCH);
                                 break;
                             }
                             index++;
@@ -433,22 +407,22 @@ public class SemanticAnalyzer {
                     }
                 }
             }
-        }
-        else {
-            UnaryOp unaryOp = findChild(unaryExp, UnaryOp.class); // 单元运算
-            BType castType = findChild(unaryExp, BType.class); // 类型转换
+        } else {
+            UnaryOp unaryOp = findChild(unaryExp, UnaryOp.class);
+            BType castType = findChild(unaryExp, BType.class);
 
             if (unaryOp != null || castType != null) {
                 UnaryExp operand = findChild(unaryExp, UnaryExp.class);
                 ValueType type = expTypeResolver.infer(operand);
-                if (type != ValueType.ERROR && !isIntOrChar(type)) {
-                    // e error：对非基本类型使用一元运算
-                    // 或对非基本类型进行类型转换
-                    int line = unaryOp != null ? getFirstToken(unaryOp).getLine() : getFirstToken(castType).getLine();
-                    errorHandler.addError(
-                            line,
-                            ErrorType.TYPE_MISMATCH
-                    );
+
+                Token token = getFirstToken(unaryOp != null ? unaryOp : castType);
+
+                ValueType result = unaryOp != null
+                        ? TypeRules.unary(token.getType(), type)
+                        : TypeRules.cast(token.getType(), type);
+
+                if (type != ValueType.ERROR && result == ValueType.ERROR) {
+                    errorHandler.addError(token.getLine(), ErrorType.TYPE_MISMATCH);
                 }
             }
         }
@@ -482,8 +456,7 @@ public class SemanticAnalyzer {
                     // m error: 无效 break
                     errorHandler.addError(
                             brk.getLine(),
-                            ErrorType.INVALID_BREAK_CONTINUE
-                    );
+                            ErrorType.INVALID_BREAK_CONTINUE);
                 }
                 break;
             case CONTINUE:
@@ -492,11 +465,11 @@ public class SemanticAnalyzer {
                     // m error: 无效 continue
                     errorHandler.addError(
                             ctn.getLine(),
-                            ErrorType.INVALID_BREAK_CONTINUE
-                    );
+                            ErrorType.INVALID_BREAK_CONTINUE);
                 }
                 break;
-            default: break;
+            default:
+                break;
         }
         if (type == Stmt.StmtType.WHILE) {
             loopDepth++;
@@ -530,8 +503,7 @@ public class SemanticAnalyzer {
             // h error：修改 const
             errorHandler.addError(
                     ident.getLine(),
-                    ErrorType.EDIT_CONST
-            );
+                    ErrorType.EDIT_CONST);
             return;
         }
         if (symbol.getSymType() != SymbolType.VAR) {
@@ -548,8 +520,7 @@ public class SemanticAnalyzer {
             Token assign = findToken(stmt, TokenType.ASSIGN);
             errorHandler.addError(
                     assign.getLine(),
-                    ErrorType.TYPE_MISMATCH
-            );
+                    ErrorType.TYPE_MISMATCH);
         }
     }
 
@@ -565,26 +536,23 @@ public class SemanticAnalyzer {
                 // f error: void 返回
                 errorHandler.addError(
                         ret.getLine(),
-                        ErrorType.VOID_BUT_RETURN
-                );
+                        ErrorType.VOID_BUT_RETURN);
             }
             return;
         }
         if (exp == null) { // 非 void 却返回空x f
             errorHandler.addError(
                     ret.getLine(),
-                    ErrorType.TYPE_MISMATCH
-            );
+                    ErrorType.TYPE_MISMATCH);
             return;
         }
 
-        ValueType realType =  expTypeResolver.infer(exp);
+        ValueType realType = expTypeResolver.infer(exp);
         if (realType != ValueType.ERROR && realType != curReturnType) {
             // e error: 函数返回值类型不匹配
             errorHandler.addError(
                     ret.getLine(),
-                    ErrorType.TYPE_MISMATCH
-            );
+                    ErrorType.TYPE_MISMATCH);
         }
     }
 
@@ -600,8 +568,7 @@ public class SemanticAnalyzer {
             // e error：switch 中使用非基本类型
             errorHandler.addError(
                     sw.getLine(),
-                    ErrorType.TYPE_MISMATCH
-            );
+                    ErrorType.TYPE_MISMATCH);
             return;
         }
 
@@ -617,8 +584,7 @@ public class SemanticAnalyzer {
                     // e error：case 和 switch 中类型不一致
                     errorHandler.addError(
                             caseVal.getLine(),
-                            ErrorType.TYPE_MISMATCH
-                    );
+                            ErrorType.TYPE_MISMATCH);
                 }
             }
         }
@@ -663,8 +629,7 @@ public class SemanticAnalyzer {
             // l error: 格式字符和表达式数量不匹配
             errorHandler.addError(
                     printf.getLine(),
-                    ErrorType.PRINTF_MISMATCH
-            );
+                    ErrorType.PRINTF_MISMATCH);
             return;
         }
         for (int i = 0; i < args.size(); i++) {
@@ -674,8 +639,7 @@ public class SemanticAnalyzer {
                 // e error：格式字符和表达式类型不匹配
                 errorHandler.addError(
                         printf.getLine(),
-                        ErrorType.TYPE_MISMATCH
-                );
+                        ErrorType.TYPE_MISMATCH);
                 break;
             }
         }
@@ -691,12 +655,10 @@ public class SemanticAnalyzer {
 
         if (type != ValueType.ERROR && !isIntOrChar(type)) {
             // e error: if, while 中出现非基本类型表达式
-            TokenType keyword = stmt.getStmtType() == Stmt.StmtType.IF ? TokenType.IFTK : TokenType.WHILETK;
-            Token token = findToken(stmt, keyword);
+            Token token = getFirstToken(stmt);
             errorHandler.addError(
                     token.getLine(),
-                    ErrorType.TYPE_MISMATCH
-            );
+                    ErrorType.TYPE_MISMATCH);
         }
     }
 
@@ -715,8 +677,7 @@ public class SemanticAnalyzer {
                     // n error: 重复 default
                     errorHandler.addError(
                             dft.getLine(),
-                            ErrorType.DUP_CASE_DEFAULT
-                    );
+                            ErrorType.DUP_CASE_DEFAULT);
                 }
                 hasDefault = true;
                 continue;
@@ -734,8 +695,7 @@ public class SemanticAnalyzer {
                 Token cs = findToken(caseStmt, TokenType.CASETK);
                 errorHandler.addError(
                         cs.getLine(),
-                        ErrorType.DUP_CASE_DEFAULT
-                );
+                        ErrorType.DUP_CASE_DEFAULT);
             }
         }
     }
@@ -763,8 +723,7 @@ public class SemanticAnalyzer {
                 break;
             default:
                 throw new IllegalStateException(
-                        "Unexpected BType:" + token
-                );
+                        "Unexpected BType:" + token);
         }
         return valType;
     }
@@ -786,8 +745,7 @@ public class SemanticAnalyzer {
                 break;
             default:
                 throw new IllegalStateException(
-                        "Unexpected FuncType: " + token
-                );
+                        "Unexpected FuncType: " + token);
         }
         return retType;
     }
@@ -813,8 +771,7 @@ public class SemanticAnalyzer {
             }
         }
         throw new IllegalStateException(
-                "Cannot find token of type " + type
-        );
+                "Cannot find token of type " + type);
     }
 
     private boolean hasToken(Node node, TokenType type) {
@@ -873,29 +830,26 @@ public class SemanticAnalyzer {
 
     private void checkBinaryExp(Node node) {
         List<Node> children = node.getChildren();
-        if (children.size() != 3) { // 三个子节点才是二元运算
+        if (children.size() != 3) {
             return;
         }
+
         Node leftNode = children.get(0);
         Node rightNode = children.get(2);
+
         ValueType leftVal = expTypeResolver.infer(leftNode);
         ValueType rightVal = expTypeResolver.infer(rightNode);
+
         if (leftVal == ValueType.ERROR || rightVal == ValueType.ERROR) {
-            return; // 子节点本身报错则交给子节点报告
+            return;
         }
-        if (leftVal != rightVal || !isIntOrChar(leftVal)) {
-            // e error: 二元运算类型不匹配
-            Token operator = ((TokenNode)children.get(1)).getToken();
 
-            errorHandler.addError(
-                    operator.getLine(),
-                    ErrorType.TYPE_MISMATCH
-            );
+        Token operator = ((TokenNode) children.get(1)).getToken();
+        ValueType result = TypeRules.binary(operator.getType(), leftVal, rightVal);
+
+        if (result == ValueType.ERROR) {
+            errorHandler.addError(operator.getLine(), ErrorType.TYPE_MISMATCH);
         }
-    }
-
-    private boolean isIntOrChar(ValueType type) {
-        return type == ValueType.INT || type == ValueType.CHAR;
     }
 
     private void checkArrayLength(Node def, ConstExp length) {
@@ -905,8 +859,7 @@ public class SemanticAnalyzer {
             Token lBrack = findToken(def, TokenType.LBRACK);
             errorHandler.addError(
                     lBrack.getLine(),
-                    ErrorType.TYPE_MISMATCH
-            );
+                    ErrorType.TYPE_MISMATCH);
         }
     }
 
@@ -916,8 +869,7 @@ public class SemanticAnalyzer {
             // g error: 非 void 函数末尾无 return
             errorHandler.addError(
                     rBrace.getLine(),
-                    ErrorType.MISSING_RETURN
-            );
+                    ErrorType.MISSING_RETURN);
         }
     }
 

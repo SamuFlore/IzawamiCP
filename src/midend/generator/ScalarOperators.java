@@ -9,6 +9,9 @@ import midend.ir.value.Value;
 public final class ScalarOperators {
     private ScalarOperators() {}
 
+    /**
+     * 在此处新增一元计算！
+     */
     public static <T extends Value> T unary(ScalarOps<T> ops, TokenType op, T a) {
         return switch (op) {
             case PLUS -> a;
@@ -19,7 +22,7 @@ public final class ScalarOperators {
     }
 
     /**
-     * 在此处新增计算！
+     * 在此处新增二元计算！
      */
     public static <T extends Value> T arithmetic(ScalarOps<T> ops, TokenType op, T a, T b) {
         return switch (op) {
@@ -32,6 +35,9 @@ public final class ScalarOperators {
         };
     }
 
+    /**
+     * 在此处新增比较计算！
+     */
     public static <T extends Value> T comparison(ScalarOps<T> ops, TokenType op, T a, T b) {
         T result = switch (op) {
             case EQL -> ops.eq(a, b);

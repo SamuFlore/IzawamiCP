@@ -98,33 +98,33 @@ public class ExpTypeResolver {
     private ValueType inferBinaryChain(Node node) {
         Deque<Node> pending = new ArrayDeque<>();
         ValueType type = null;
+
         while (type == null) {
             type = binaryTypes == null ? null : binaryTypes.get(node);
             if (type != null) {
                 break;
             }
+
             List<Node> children = node.getChildren();
             if (children.size() == 1) {
                 type = infer(children.get(0));
                 rememberType(node, type);
-            }
-            else {
+            } else {
                 pending.push(node);
                 node = children.get(0);
             }
         }
+
         while (!pending.isEmpty()) {
             Node op = pending.pop();
             ValueType right = infer(op.getChildren().get(2));
-            if (type != right || !isIntOrChar(type)) {
-                type = ValueType.ERROR;
-            }
-            else if (op instanceof RelExp || op instanceof EqExp
-                    || op instanceof LAndExp || op instanceof LOrExp) {
-                type = ValueType.INT;
-            }
+
+            Token operator = ((TokenNode) op.getChildren().get(1)).getToken();
+            type = TypeRules.binary(operator.getType(), type, right);
+
             rememberType(op, type);
         }
+
         return type;
     }
 
@@ -181,26 +181,17 @@ public class ExpTypeResolver {
         BType bType = findChild(unaryExp, BType.class);
         if (bType != null) {
             UnaryExp operand = findChild(unaryExp, UnaryExp.class);
-            ValueType operandType = infer(operand);
-            if (!isIntOrChar(operandType)) {
-                return ValueType.ERROR; // 类型转换的对象是 int or char
-            }
-            Token typeToken = getFirstToken(bType);
-            return typeToken.getType() == TokenType.INTTK ? ValueType.INT : ValueType.CHAR;
+            TokenType target = getFirstToken(bType).getType();
+            return TypeRules.cast(target, infer(operand));
         }
+
         // UnaryOp UnaryExp
-        UnaryExp operand = findChild(unaryExp, UnaryExp.class);
-        if (operand != null) {
-            ValueType type = infer(operand);
-            if (!isIntOrChar(type)) {
-                return ValueType.ERROR;
-            }
-            UnaryOp op = findChild(unaryExp, UnaryOp.class);
-            if (op != null && hasToken(op, TokenType.NOT)) {
-                return ValueType.INT; // ! 表示是逻辑式，类型 int
-            }
-            return type;
+        UnaryOp op = findChild(unaryExp, UnaryOp.class);
+        if (op != null) {
+            UnaryExp operand = findChild(unaryExp, UnaryExp.class);
+            return TypeRules.unary(getFirstToken(op).getType(), infer(operand));
         }
+
         // PrimaryExp
         PrimaryExp primaryExp = findChild(unaryExp, PrimaryExp.class);
         return infer(primaryExp);
@@ -227,8 +218,7 @@ public class ExpTypeResolver {
             }
         }
         throw new IllegalStateException(
-                "Cannot find token of type " + type
-        );
+                "Cannot find token of type " + type);
     }
 
     private boolean hasToken(Node node, TokenType type) {
@@ -248,11 +238,6 @@ public class ExpTypeResolver {
             }
         }
         throw new IllegalStateException(
-                "Cannot find token in node"
-        );
-    }
-
-    private boolean isIntOrChar(ValueType type) {
-        return type == ValueType.INT || type == ValueType.CHAR;
+                "Cannot find token in node");
     }
 }
