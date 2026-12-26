@@ -165,37 +165,63 @@ public class ExpTypeResolver {
 
     private ValueType inferUnaryExp(UnaryExp unaryExp) {
         if (hasToken(unaryExp, TokenType.LPARENT) && hasToken(unaryExp, TokenType.IDENFR)) {
-            // 函数
+            // 函数调用
             Token ident = findToken(unaryExp, TokenType.IDENFR);
             String funcName = ident.getContent();
             Symbol symbol = symbolManager.findAll(funcName);
+
             if (symbol == null) {
                 symbol = builtInFuncs.get(funcName);
             }
+
             if (symbol == null || symbol.getSymType() != SymbolType.FUNC) {
                 return ValueType.ERROR;
             }
+
             return symbol.getValType();
         }
-        // 显式类型转换
-        BType bType = findChild(unaryExp, BType.class);
-        if (bType != null) {
-            UnaryExp operand = findChild(unaryExp, UnaryExp.class);
-            TokenType target = getFirstToken(bType).getType();
-            return TypeRules.cast(target, infer(operand));
-        }
 
-        // UnaryOp UnaryExp
-        UnaryOp op = findChild(unaryExp, UnaryOp.class);
-        if (op != null) {
-            UnaryExp operand = findChild(unaryExp, UnaryExp.class);
-            return TypeRules.unary(getFirstToken(op).getType(), infer(operand));
+        // UnaryOp UnaryExp 或 (BType) UnaryExp
+        if (findChild(unaryExp, UnaryExp.class) != null) {
+            return inferUnaryChain(unaryExp);
         }
 
         // PrimaryExp
         PrimaryExp primaryExp = findChild(unaryExp, PrimaryExp.class);
         return infer(primaryExp);
     }
+
+    private ValueType inferUnaryChain(UnaryExp unaryExp) {
+        Deque<TokenType> pending = new ArrayDeque<>();
+
+        // 从外向内收集一元运算和类型转换
+        UnaryExp operand;
+        while ((operand = findChild(unaryExp, UnaryExp.class)) != null) {
+            BType bType = findChild(unaryExp, BType.class);
+            Node op = bType != null ? bType : findChild(unaryExp, UnaryOp.class);
+
+            pending.push(getFirstToken(op).getType());
+            unaryExp = operand;
+        }
+
+        // 最内层为 PrimaryExp 或函数调用
+        ValueType type = inferUnaryExp(unaryExp);
+
+        // 从内向外应用类型规则
+        while (!pending.isEmpty()) {
+            TokenType op = pending.pop();
+
+            type = switch (op) {
+                case INTTK, CHARTK -> TypeRules.cast(op, type);
+                default -> TypeRules.unary(op, type);
+            };
+        }
+
+        return type;
+    }
+    
+
+    // HELPER //
 
     // 在 Node 的直接子节点中找一个 T 类型的子节点
     private <T extends Node> T findChild(Node node, Class<T> clazz) {
