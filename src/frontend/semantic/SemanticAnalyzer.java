@@ -355,8 +355,12 @@ public class SemanticAnalyzer {
     }
 
     private void visitUnaryExp(UnaryExp unaryExp) {
+        if (findChild(unaryExp, UnaryExp.class) != null) {
+            unaryExp = checkUnaryChain(unaryExp);
+        }
+
         if (hasToken(unaryExp, TokenType.LPARENT) && hasToken(unaryExp, TokenType.IDENFR)) {
-            // 是函数
+            // 函数调用
             Token ident = findToken(unaryExp, TokenType.IDENFR);
             String funcName = ident.getContent();
 
@@ -370,36 +374,30 @@ public class SemanticAnalyzer {
             }
 
             if (symbol == null) {
-                // c error
-                errorHandler.addError(
-                        ident.getLine(),
-                        ErrorType.UNDEFINED_IDENT);
+                // c error：未定义标识符
+                errorHandler.addError(ident.getLine(), ErrorType.UNDEFINED_IDENT);
             } else if (symbol.getSymType() != SymbolType.FUNC) {
-                // e error；变量当函数
-                errorHandler.addError(
-                        ident.getLine(),
-                        ErrorType.TYPE_MISMATCH);
+                // e error：变量当函数
+                errorHandler.addError(ident.getLine(), ErrorType.TYPE_MISMATCH);
             } else {
-                // d：实参数量不匹配
                 FuncRParams params = findChild(unaryExp, FuncRParams.class);
                 int realCnt = countArgs(params);
                 int needCnt = symbol.getParameterType().size();
+
                 if (realCnt != needCnt) {
-                    // d error
-                    errorHandler.addError(
-                            ident.getLine(),
-                            ErrorType.PARAM_CNT_MISMATCH);
+                    // d error：实参数量不匹配
+                    errorHandler.addError(ident.getLine(), ErrorType.PARAM_CNT_MISMATCH);
                 } else if (params != null) {
                     int index = 0;
                     for (Node child : params.getChildren()) {
                         if (child instanceof Exp exp) {
                             ValueType realType = expTypeResolver.infer(exp);
                             ValueType needType = symbol.getParameterType().get(index);
-                            if (realType != ValueType.ERROR && needType != ValueType.ERROR && realType != needType) {
+
+                            if (realType != ValueType.ERROR
+                                    && needType != ValueType.ERROR && realType != needType) {
                                 // e error：形参实参类型不匹配
-                                errorHandler.addError(
-                                        ident.getLine(),
-                                        ErrorType.TYPE_MISMATCH);
+                                errorHandler.addError(ident.getLine(), ErrorType.TYPE_MISMATCH);
                                 break;
                             }
                             index++;
@@ -407,28 +405,45 @@ public class SemanticAnalyzer {
                     }
                 }
             }
-        } else {
-            UnaryOp unaryOp = findChild(unaryExp, UnaryOp.class);
-            BType castType = findChild(unaryExp, BType.class);
-
-            if (unaryOp != null || castType != null) {
-                UnaryExp operand = findChild(unaryExp, UnaryExp.class);
-                ValueType type = expTypeResolver.infer(operand);
-
-                Token token = getFirstToken(unaryOp != null ? unaryOp : castType);
-
-                ValueType result = unaryOp != null
-                        ? TypeRules.unary(token.getType(), type)
-                        : TypeRules.cast(token.getType(), type);
-
-                if (type != ValueType.ERROR && result == ValueType.ERROR) {
-                    errorHandler.addError(token.getLine(), ErrorType.TYPE_MISMATCH);
-                }
-            }
         }
+
         for (Node child : unaryExp.getChildren()) {
             visit(child);
         }
+    }
+
+    // 检查连续的一元运算和强转，返回最内层 UnaryExp
+    private UnaryExp checkUnaryChain(UnaryExp unaryExp) {
+        Deque<UnaryExp> pending = new ArrayDeque<>();
+        UnaryExp operand;
+
+        // 从外向内收集一元运算和强转节点
+        while ((operand = findChild(unaryExp, UnaryExp.class)) != null) {
+            pending.push(unaryExp);
+            unaryExp = operand;
+        }
+
+        ValueType type = expTypeResolver.infer(unaryExp);
+
+        // 从内向外检查类型
+        while (!pending.isEmpty()) {
+            UnaryExp node = pending.pop();
+            UnaryOp unaryOp = findChild(node, UnaryOp.class);
+            BType castType = findChild(node, BType.class);
+            Token token = getFirstToken(unaryOp != null ? unaryOp : castType);
+
+            ValueType result = unaryOp != null
+                    ? TypeRules.unary(token.getType(), type)
+                    : TypeRules.cast(token.getType(), type);
+
+            if (type != ValueType.ERROR && result == ValueType.ERROR) {
+                errorHandler.addError(token.getLine(), ErrorType.TYPE_MISMATCH);
+            }
+
+            type = result;
+        }
+
+        return unaryExp;
     }
 
     private void visitStmt(Stmt stmt) {
