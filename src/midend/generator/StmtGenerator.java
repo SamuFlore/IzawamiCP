@@ -238,10 +238,55 @@ public class StmtGenerator {
             }
         }
 
-        flow.ifThenElse("if",
-                (t, f) -> expr.genCond(cond, t, f),
-                () -> genStmt(branches.get(0)),
-                branches.size() == 2 ? () -> genStmt(branches.get(1)) : null);
+        BasicBlock thenBlock = context.newBlock("if.then");
+
+        if (branches.size() == 1) {
+            // 无 else
+            BasicBlock endBlock = context.newBlock("if.end");
+            expr.genCond(cond, thenBlock, endBlock);
+
+            builder.setInsertPoint(thenBlock);
+            genStmt(branches.get(0));
+
+            if (!builder.getCurBlock().isTerminated()) {
+                builder.buildBr(endBlock);
+            }
+            builder.setInsertPoint(endBlock);
+            return;
+        }
+
+        // 有 else
+        BasicBlock elseBlock = context.newBlock("if.else");
+        expr.genCond(cond, thenBlock, elseBlock);
+
+        builder.setInsertPoint(thenBlock);
+        genStmt(branches.get(0));
+
+        BasicBlock thenExit = builder.getCurBlock();
+        boolean thenOpen = !thenExit.isTerminated(); // 如果 then 有 return，则不 open
+
+        builder.setInsertPoint(elseBlock);
+        genStmt(branches.get(1));
+
+        BasicBlock elseExit = builder.getCurBlock();
+        boolean elseOpen = !elseExit.isTerminated(); // 同上
+
+        // then 和 else 都 return，则此处必定早就 return
+        if (!thenOpen && !elseOpen) {
+            return;
+        }
+
+        BasicBlock endBlock = context.newBlock("if.end");
+
+        if (thenOpen) {
+            builder.setInsertPoint(thenExit);
+            builder.buildBr(endBlock);
+        }
+        if (elseOpen) {
+            builder.setInsertPoint(elseExit);
+            builder.buildBr(endBlock);
+        }
+        builder.setInsertPoint(endBlock);
     }
 
     /**
@@ -251,10 +296,31 @@ public class StmtGenerator {
         Cond cond = findChild(stmt, Cond.class);
         Stmt body = findChild(stmt, Stmt.class);
 
-        flow.loop("while",
-                (t, f) -> expr.genCond(cond, t, f),
-                targets -> genLoopBody(body, targets),
-                null);
+        BasicBlock condBlock = context.newBlock("while.cond");
+        BasicBlock bodyBlock = context.newBlock("while.body");
+        BasicBlock endBlock = context.newBlock("while.end");
+
+        builder.buildBr(condBlock);
+
+        builder.setInsertPoint(condBlock);
+        expr.genCond(cond, bodyBlock, endBlock);
+
+        builder.setInsertPoint(bodyBlock);
+
+        ControlContext context = new ControlContext(endBlock, condBlock);
+        controlStack.push(context);
+
+        try {
+            genStmt(body);
+        } finally {
+            controlStack.pop();
+        }
+
+        if (!builder.getCurBlock().isTerminated()) {
+            builder.buildBr(condBlock);
+        }
+
+        builder.setInsertPoint(endBlock);
     }
 
     private void genLoopBody(Stmt body, ControlFlowBuilder.LoopTargets targets) {

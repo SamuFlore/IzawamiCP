@@ -300,13 +300,17 @@ public class SemanticAnalyzer {
 
     // 形参属于 Block 作用域
     private void visitBlock(Block block, List<ParameterBinding> parameters) {
-        withScope(() -> {
-            for (ParameterBinding parameter : parameters) {
-                addSymbol(parameter.symbol(), parameter.node());
-            }
+        symbolManager.enterScope();
 
-            visitChildren(block);
-        });
+        for (ParameterBinding parameter : parameters) {
+            addSymbol(parameter.symbol(), parameter.node());
+        }
+
+        for (Node child : block.getChildren()) {
+            visit(child);
+        }
+
+        symbolManager.exitScope();
     }
 
     private void visitLVal(LVal lval) {
@@ -468,11 +472,21 @@ public class SemanticAnalyzer {
                 break;
         }
         if (type == Stmt.StmtType.WHILE) {
-            withLoop(() -> visitChildren(stmt));
-        } else if (type == Stmt.StmtType.SWITCH) {
-            withSwitch(() -> visitChildren(stmt));
-        } else {
-            visitChildren(stmt);
+            loopDepth++;
+        }
+        if (type == Stmt.StmtType.SWITCH) {
+            switchDepth++;
+        }
+
+        for (Node child : stmt.getChildren()) {
+            visit(child);
+        }
+
+        if (type == Stmt.StmtType.WHILE) {
+            loopDepth--;
+        }
+        if (type == Stmt.StmtType.SWITCH) {
+            switchDepth--;
         }
     }
 
