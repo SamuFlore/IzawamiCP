@@ -462,14 +462,7 @@ public class SemanticAnalyzer {
             case PRINTF:
                 checkPrintf(stmt);
                 break;
-            case WHILE:
-                checkCondition(stmt);
-                break;
-            case IF:
-                if (findChild(stmt, VarDef.class) != null) {
-                    checkIf(stmt);
-                    return;
-                }
+            case IF, WHILE:
                 checkCondition(stmt);
                 break;
             case BREAK:
@@ -537,21 +530,6 @@ public class SemanticAnalyzer {
         if (left != right) {
             errorHandler.addError(assign.getLine(), ErrorType.TYPE_MISMATCH);
         }
-    }
-
-    private void checkIf(Stmt stmt) {
-        List<Node> children = stmt.getChildren();
-        VarDef varDef = findChild(stmt, VarDef.class);
-        BType bType = findChild(stmt, BType.class);
-        symbolManager.enterScope();
-        visitVarDef(bType, varDef, false);
-        for (Node child : children) {
-            if (child instanceof Stmt tmp_stmt) {
-                visitStmt(tmp_stmt);
-            }
-        }
-
-        symbolManager.exitScope();
     }
 
     /**

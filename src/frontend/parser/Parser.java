@@ -606,13 +606,12 @@ public class Parser {
         return node;
     }
 
-    // 'if' '(' BType VarDef ')' Stmt [ 'else' Stmt ] // j
+    // 'if' '(' Cond ')' Stmt [ 'else' Stmt ] // j
     private Stmt parseIfStmt() {
         Stmt node = new Stmt(Stmt.StmtType.IF);
         consumeExact(node, TokenType.IFTK);
         consumeExact(node, TokenType.LPARENT);
-        node.addChild(parseBType());
-        node.addChild(parseVarDef());
+        node.addChild(parseCond());
         // j error
         consumeOrReport(node, TokenType.RPARENT, ErrorType.MISSING_RPARENT);
         node.addChild(parseStmt());
