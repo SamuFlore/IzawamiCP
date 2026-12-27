@@ -323,6 +323,9 @@ public class StmtGenerator {
         builder.setInsertPoint(endBlock);
     }
 
+    /**
+     * 只要是通过 loop 生成的、包含 SysY 语句的循环体，就优先使用
+     */
     private void genLoopBody(Stmt body, ControlFlowBuilder.LoopTargets targets) {
         ControlContext ctrl = new ControlContext(targets.breakTarget(), targets.continueTarget());
         controlStack.push(ctrl);
