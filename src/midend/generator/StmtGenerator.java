@@ -4,6 +4,7 @@ import frontend.ast.Node;
 import frontend.ast.block.Block;
 import frontend.ast.block.BlockItem;
 import frontend.ast.decl.Decl;
+import frontend.ast.decl.VarDef;
 import frontend.ast.exp.Cond;
 import frontend.ast.exp.Exp;
 import frontend.ast.exp.LVal;
@@ -95,7 +96,13 @@ public class StmtGenerator {
             case EXP -> genExpStmt(stmt);
             case ASSIGN -> genAssignStmt(stmt);
             case BLOCK -> genBlock(findChild(stmt, Block.class));
-            case IF -> genIfStmt(stmt);
+            case IF -> {
+                if (findChild(stmt, VarDef.class) != null) {
+                    genIfDeclStmt(stmt);
+                } else {
+                    genIfStmt(stmt);
+                }
+            }
             case WHILE -> genWhileStmt(stmt);
             case BREAK -> genBreakStmt();
             case CONTINUE -> genContinueStmt();
@@ -287,6 +294,34 @@ public class StmtGenerator {
             builder.buildBr(endBlock);
         }
         builder.setInsertPoint(endBlock);
+    }
+
+    /**
+     * 'if' '(' BType VarDef ')' Stmt [ 'else' Stmt ]
+     */
+    private void genIfDeclStmt(Stmt stmt) {
+        VarDef varDef = findChild(stmt, VarDef.class);
+        Value ptr = decl.genVarDef(varDef);
+        List<Node> children = stmt.getChildren();
+        Stmt stmt1 = (Stmt) children.get(5);
+        Stmt stmt2;
+        if (children.size() == 8) {
+            stmt2 = (Stmt) children.get(7);
+        }
+        else {
+            stmt2 = null;
+        }
+        context.getFlow().ifThenElse(
+                "if",
+                (t, f) -> {
+                    Value cond = builder.buildLoad(ptr);
+                    builder.buildBr(context.getScalarOps().toBool(cond), t, f);
+                }, 
+                () -> {
+                    genStmt(stmt1);
+                }, 
+                stmt2 == null ? null : () -> genStmt(stmt2)
+            );
     }
 
     /**
